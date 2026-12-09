@@ -1,0 +1,145 @@
+package pdf
+
+import (
+	"bytes"
+	"image"
+	"image/color"
+	"image/png"
+	"reflect"
+	"testing"
+)
+
+// onePixelPNG returns a valid 1×1 PNG.
+func onePixelPNG(t *testing.T) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, 1, 1))
+	img.Set(0, 0, color.RGBA{R: 200, A: 255})
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatalf("png.Encode: %v", err)
+	}
+	return buf.Bytes()
+}
+
+// KeepWithNext keeps a row with the next N rows in one group, also when a row
+// inside that run opens a rowspan group of its own.
+func TestBuildRowGroups_keepWithNext(t *testing.T) {
+	doc := newTestTableDoc(t)
+	tbl := doc.NewTable(TableConfig{ColWidths: []float64{50, 50}})
+	tbl.AddRow(Row{Height: 10, KeepWithNext: 1, Cells: []Cell{{Text: "a"}, {Text: "b"}}})
+	tbl.AddRow(Row{Height: 10, Cells: []Cell{{Text: "c", RowSpan: 2}, {Text: "d"}}})
+	tbl.AddRow(Row{Height: 10, Cells: []Cell{{Text: "e"}}})
+	tbl.AddRow(Row{Height: 10, Cells: []Cell{{Text: "f"}, {Text: "g"}}})
+
+	placed, err := tbl.resolveGrid()
+	if err != nil {
+		t.Fatalf("resolveGrid: %v", err)
+	}
+	got := tbl.buildRowGroups(placed)
+	want := []rowGroup{{0, 2}, {3, 3}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("groups = %v, want %v", got, want)
+	}
+}
+
+// KeepWithNext past the last row is clamped to the table.
+func TestBuildRowGroups_keepWithNextClamped(t *testing.T) {
+	doc := newTestTableDoc(t)
+	tbl := doc.NewTable(TableConfig{ColWidths: []float64{50}})
+	tbl.AddRow(Row{Height: 10, Cells: []Cell{{Text: "a"}}})
+	tbl.AddRow(Row{Height: 10, KeepWithNext: 5, Cells: []Cell{{Text: "b"}}})
+
+	placed, err := tbl.resolveGrid()
+	if err != nil {
+		t.Fatalf("resolveGrid: %v", err)
+	}
+	got := tbl.buildRowGroups(placed)
+	want := []rowGroup{{0, 0}, {1, 1}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("groups = %v, want %v", got, want)
+	}
+}
+
+func TestResolveStyle_underlineNoWrap(t *testing.T) {
+	doc := newTestTableDoc(t)
+	tbl := doc.NewTable(TableConfig{ColWidths: []float64{50}, DefaultCellStyle: CellStyle{NoWrap: true}})
+	s := tbl.resolveStyle(Cell{Style: CellStyle{Underline: true}}, nil)
+	if !s.Underline || !s.NoWrap {
+		t.Errorf("style = %+v, want Underline from the cell and NoWrap from the default", s)
+	}
+}
+
+// NoWrap keeps an explicit line on one line: the auto height counts lines, not
+// wrapped lines.
+func TestMeasureCellHeight_noWrap(t *testing.T) {
+	doc := newTestTableDoc(t)
+	long := "a fairly long text that would certainly wrap in a narrow cell"
+	tbl := doc.NewTable(TableConfig{ColWidths: []float64{40}})
+	tbl.AddRow(Row{Cells: []Cell{{Text: long, Style: CellStyle{NoWrap: true}}}})
+	tbl.AddRow(Row{Cells: []Cell{{Text: long}}})
+	placed, err := tbl.resolveGrid()
+	if err != nil {
+		t.Fatalf("resolveGrid: %v", err)
+	}
+	noWrap, wrapped := tbl.measureCellHeight(placed[0]), tbl.measureCellHeight(placed[1])
+	if noWrap != doc.lineHeight() || wrapped <= noWrap {
+		t.Errorf("noWrap = %v (want one line, %v), wrapped = %v (want more)", noWrap, doc.lineHeight(), wrapped)
+	}
+}
+
+// truncateLine shortens a line until it fits.
+func TestTruncateLine(t *testing.T) {
+	doc := newTestTableDoc(t)
+	tbl := doc.NewTable(TableConfig{ColWidths: []float64{40}})
+	got := tbl.truncateLine("a fairly long text that would certainly wrap", 40)
+	if w, _ := doc.measureWord(got); w > 40 || got == "" {
+		t.Errorf("truncateLine = %q (width %v), want a non-empty prefix of at most 40pt", got, w)
+	}
+	if got := tbl.truncateLine("ok", 40); got != "ok" {
+		t.Errorf("a fitting line must stay whole, got %q", got)
+	}
+}
+
+func TestDraw_cellImage(t *testing.T) {
+	doc := newTestTableDoc(t)
+	tbl := doc.NewTable(TableConfig{X: 10, Y: 10, ColWidths: []float64{40}})
+	tbl.AddRow(Row{Height: 20, Cells: []Cell{{Image: onePixelPNG(t), Style: CellStyle{HAlign: HAlignCenter, VAlign: VAlignMiddle}}}})
+	if err := tbl.Draw(); err != nil {
+		t.Fatalf("Draw: %v", err)
+	}
+	var buf bytes.Buffer
+	if err := doc.Output(&buf); err != nil {
+		t.Fatalf("Output: %v", err)
+	}
+	if !bytes.Contains(buf.Bytes(), []byte("/Subtype /Image")) {
+		t.Error("no image object in the PDF")
+	}
+}
+
+func TestDraw_cellImageInvalid(t *testing.T) {
+	doc := newTestTableDoc(t)
+	tbl := doc.NewTable(TableConfig{X: 10, Y: 10, ColWidths: []float64{40}})
+	tbl.AddRow(Row{Height: 20, Cells: []Cell{{Image: []byte("not an image")}}})
+	if err := tbl.Draw(); err == nil {
+		t.Error("an undecodable cell image must fail the draw")
+	}
+}
+
+func TestDraw_underlineAndNoWrap(t *testing.T) {
+	doc := newTestTableDoc(t)
+	tbl := doc.NewTable(TableConfig{X: 10, Y: 10, ColWidths: []float64{40}})
+	tbl.AddRow(Row{Height: 20, Cells: []Cell{{Text: "underlined text that is too long", Style: CellStyle{Underline: true, NoWrap: true}}}})
+	if err := tbl.Draw(); err != nil {
+		t.Fatalf("Draw: %v", err)
+	}
+}
+
+func TestDrawImageBytes(t *testing.T) {
+	doc := newTestTableDoc(t)
+	if err := doc.DrawImageBytes(onePixelPNG(t), 10, 10, 20, 20); err != nil {
+		t.Fatalf("DrawImageBytes: %v", err)
+	}
+	if err := doc.DrawImageBytes([]byte("nope"), 10, 10, 20, 20); err == nil {
+		t.Error("invalid bytes must fail")
+	}
+}

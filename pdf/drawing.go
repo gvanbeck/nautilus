@@ -1,6 +1,7 @@
 package pdf
 
 import (
+	"fmt"
 	"math"
 
 	"github.com/gvanbeck/nautilus/internal/gopdf"
@@ -107,6 +108,20 @@ func (d *Document) DrawImage(path string, x, y, width, height float64) error {
 		return nil
 	}
 	return d.pdf.Image(path, x, y, &gopdf.Rect{W: width, H: height})
+}
+
+// DrawImageBytes renders a PNG or JPEG image held in memory into a rectangle
+// at (x,y) with the given width and height in points.
+// No-op during the counting pass of Build.
+func (d *Document) DrawImageBytes(b []byte, x, y, width, height float64) error {
+	if d.countingMode {
+		return nil
+	}
+	h, err := gopdf.ImageHolderByBytes(b)
+	if err != nil {
+		return fmt.Errorf("pdf: image: %w", err)
+	}
+	return d.pdf.ImageByHolder(h, x, y, &gopdf.Rect{W: width, H: height})
 }
 
 // toGopdfPoints converts []pdf.Point to []gopdf.Point.

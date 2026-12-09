@@ -1,7 +1,12 @@
 package pdf
 
 import (
+	"bytes"
 	"fmt"
+	"image"
+	_ "image/jpeg" // Cell.Image: decode JPEG dimensions
+	_ "image/png"  // Cell.Image: decode PNG dimensions
+	"math"
 	"strings"
 )
 
@@ -76,6 +81,13 @@ type CellStyle struct {
 	// VAlignDefault (zero value) inherits from the table's DefaultCellStyle.
 	// When the table default is also VAlignDefault, text is top-aligned.
 	VAlign VAlign
+
+	// Underline draws a line under each rendered text line.
+	Underline bool
+
+	// NoWrap renders each explicit line on a single line, truncated to the
+	// content width instead of word-wrapped.
+	NoWrap bool
 }
 
 // ─── Cell ──────────────────────────────────────────────────────────────────
@@ -123,6 +135,11 @@ type Cell struct {
 	// or build the slice manually for custom rich-text cells.
 	Spans []RichSpan
 
+	// Image, when non-nil, is a PNG or JPEG drawn inside the content area,
+	// scaled to fit with its aspect ratio kept and placed by HAlign/VAlign.
+	// It is drawn before Text/Spans.
+	Image []byte
+
 	// ColSpan is the number of columns this cell occupies.  Defaults to 1.
 	ColSpan int
 
@@ -154,6 +171,10 @@ type Row struct {
 
 	// Background fills all cells in this row that have no per-cell background.
 	Background *Color
+
+	// KeepWithNext keeps this row and the next KeepWithNext rows in one row
+	// group, so they are never split across a page break.
+	KeepWithNext int
 }
 
 // ─── TableConfig ───────────────────────────────────────────────────────────
@@ -522,6 +543,19 @@ func (t *Table) buildRowGroups(placed []placedCell) []rowGroup {
 			}
 		}
 	}
+	// Row.KeepWithNext: every row of the run points at its end, so the
+	// transitive pass below also merges a rowspan that starts inside it.
+	for i, row := range t.rows {
+		if row.KeepWithNext <= 0 {
+			continue
+		}
+		end := min(i+row.KeepWithNext, n-1)
+		for r := i; r <= end; r++ {
+			if end > groupEnd[r] {
+				groupEnd[r] = end
+			}
+		}
+	}
 	// Keep header rows together with the first MinOrphanRows data rows so
 	// that the header is never stranded alone at the bottom of a page.
 	if rr := t.cfg.RepeatRows; rr > 0 && t.cfg.MinOrphanRows > 0 {
@@ -669,6 +703,10 @@ func (t *Table) measureCellHeight(pc placedCell) float64 {
 		t.doc.SetFont(fn, fs) //nolint:errcheck
 	}
 
+	if style.NoWrap {
+		return float64(strings.Count(pc.cell.Text, "\n")+1)*t.doc.lineHeight() + vPad
+	}
+
 	n, err := t.doc.measureLines(pc.cell.Text, contentW)
 	if err != nil || n == 0 {
 		n = strings.Count(pc.cell.Text, "\n") + 1
@@ -723,6 +761,12 @@ func (t *Table) resolveStyle(cell Cell, rowBg *Color) CellStyle {
 	}
 	if cs.VAlign != VAlignDefault {
 		s.VAlign = cs.VAlign
+	}
+	if cs.Underline {
+		s.Underline = true
+	}
+	if cs.NoWrap {
+		s.NoWrap = true
 	}
 
 	return s
@@ -846,6 +890,11 @@ func (t *Table) renderCellGroup(placed []placedCell, rowH []float64, colX []floa
 			t.doc.SetTextColor(0, 0, 0)
 		}
 		if contentW > 0 {
+			if pc.cell.Image != nil {
+				if err := t.renderCellImage(pc.cell.Image, contentX, contentY, contentW, cellH, style); err != nil {
+					return err
+				}
+			}
 			if pc.cell.Spans != nil {
 				if err := t.renderCellSpans(pc.cell.Spans, contentX, contentY, contentW, cellH, style); err != nil {
 					return err
@@ -877,9 +926,14 @@ func (t *Table) renderCellGroup(placed []placedCell, rowH []float64, colX []floa
 //   - cellH: total outer cell height (including padding), used for VAlign.
 //   - style: resolved cell style, used for alignment and padding values.
 func (t *Table) renderCellText(text string, contentX, contentY, contentW, cellH float64, style CellStyle) error {
-	// Word-wrap: split explicit newlines first, then wrap each paragraph.
+	// Word-wrap: split explicit newlines first, then wrap each paragraph
+	// (or truncate it with NoWrap).
 	var lines []string
 	for _, para := range strings.Split(text, "\n") {
+		if style.NoWrap {
+			lines = append(lines, t.truncateLine(para, contentW))
+			continue
+		}
 		wrapped, err := t.doc.wrapLine(para, contentW)
 		if err != nil {
 			return err
@@ -924,9 +978,69 @@ func (t *Table) renderCellText(text string, contentX, contentY, contentW, cellH 
 		if _, err := t.doc.WriteLine(line, lineX, startY); err != nil {
 			return err
 		}
+		if style.Underline && line != "" {
+			t.underline(line, lineX, startY, style)
+		}
 		startY += lh
 	}
 	return nil
+}
+
+// underline draws a 0.5 pt line under a rendered text line. gopdf puts the
+// top of the line at y; one font size lower lies just below the baseline.
+// An approximation, not Platypus parity.
+func (t *Table) underline(line string, x, y float64, style CellStyle) {
+	w, err := t.doc.measureWord(line)
+	if err != nil {
+		return
+	}
+	_, fs := t.effectiveFont(style)
+	col := ColorBlack
+	if style.TextColor != nil {
+		col = *style.TextColor
+	}
+	t.doc.DrawLine(x, y+fs, x+w, y+fs, 0.5, col)
+}
+
+// truncateLine shortens line rune by rune until it fits maxW (NoWrap).
+func (t *Table) truncateLine(line string, maxW float64) string {
+	r := []rune(line)
+	for len(r) > 0 {
+		if w, err := t.doc.measureWord(string(r)); err == nil && w <= maxW {
+			break
+		}
+		r = r[:len(r)-1]
+	}
+	return string(r)
+}
+
+// renderCellImage fits an image into the content area, keeping its aspect
+// ratio, and aligns it with HAlign/VAlign.
+func (t *Table) renderCellImage(b []byte, contentX, contentY, contentW, cellH float64, style CellStyle) error {
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(b))
+	if err != nil {
+		return fmt.Errorf("pdf: table cell image: %w", err)
+	}
+	if cfg.Width == 0 || cfg.Height == 0 {
+		return fmt.Errorf("pdf: table cell image: empty image")
+	}
+	innerH := cellH - style.Padding.Top - style.Padding.Bottom
+	scale := math.Min(contentW/float64(cfg.Width), innerH/float64(cfg.Height))
+	w, h := float64(cfg.Width)*scale, float64(cfg.Height)*scale
+	x, y := contentX, contentY
+	switch style.HAlign {
+	case HAlignCenter:
+		x = contentX + (contentW-w)/2
+	case HAlignRight:
+		x = contentX + contentW - w
+	}
+	switch style.VAlign {
+	case VAlignMiddle:
+		y = contentY + (innerH-h)/2
+	case VAlignBottom:
+		y = contentY + innerH - h
+	}
+	return t.doc.DrawImageBytes(b, x, y, w, h)
 }
 
 // ─── Rich-span layout ──────────────────────────────────────────────────────

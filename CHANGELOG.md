@@ -4,6 +4,23 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## Unreleased
+
+### New features
+
+#### Tables (`pdf`)
+
+- `Cell.Image` draws a PNG or JPEG inside the cell's content area, scaled to
+  fit with its aspect ratio kept and placed by `HAlign`/`VAlign`.
+- `Document.DrawImageBytes` draws an image held in memory, next to the
+  path-based `DrawImage`.
+- `CellStyle.Underline` underlines each text line; `CellStyle.NoWrap` keeps
+  each explicit line on one line, truncated to the cell width.
+- `Row.KeepWithNext` keeps a row and the next N rows in one row group, so a
+  page break never falls between them.
+
+---
+
 ## v0.2.0 — 2026-03-27
 
 ### New features
