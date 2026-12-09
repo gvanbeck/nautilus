@@ -28,6 +28,12 @@ All notable changes to this project will be documented in this file.
   row groups (never inside a rowspan or a `KeepWithNext` run), so tables
   paginate inside a `DocTemplate` like any other content.
 
+### Fixes
+
+- `emoji.Split` returns one segment per emoji cluster, as `KindEmoji`
+  documents: consecutive emojis (`🎅🎆`) used to merge into one segment, which
+  the resolver could not find and which measured as a single emoji.
+
 ---
 
 ## v0.2.0 — 2026-03-27

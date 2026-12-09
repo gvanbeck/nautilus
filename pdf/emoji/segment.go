@@ -33,8 +33,9 @@ type Segment struct {
 }
 
 // Split breaks s into a slice of Segment values by iterating over Unicode
-// grapheme clusters.  Adjacent clusters of the same kind are merged into a
-// single Segment.
+// grapheme clusters.  Adjacent text clusters are merged into a single
+// Segment; every emoji cluster is a Segment of its own, so that a resolver
+// sees one emoji at a time and each one is measured and drawn separately.
 //
 // The function correctly handles:
 //   - Multi-codepoint emoji sequences joined by U+200D (ZWJ): 👨‍👩‍👧
@@ -56,8 +57,9 @@ func Split(s string) []Segment {
 			kind = KindEmoji
 		}
 
-		// When the kind changes, flush the current buffer as a new segment.
-		if kind != currentKind && buf.Len() > 0 {
+		// When the kind changes, or before every emoji, flush the current
+		// buffer as a new segment.
+		if (kind != currentKind || kind == KindEmoji) && buf.Len() > 0 {
 			segments = append(segments, Segment{Kind: currentKind, Value: buf.String()})
 			buf.Reset()
 		}

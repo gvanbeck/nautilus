@@ -35,11 +35,13 @@ func TestSplit_textAndEmoji(t *testing.T) {
 
 func TestSplit_multipleEmojis(t *testing.T) {
 	segments := emoji.Split("😀😂🎉")
-	// All three are consecutive emojis → merged into one emoji segment.
-	if len(segments) != 1 {
-		t.Fatalf("expected 1 segment (consecutive emojis merged), got %d: %+v", len(segments), segments)
+	// Consecutive emojis stay separate: one segment per grapheme cluster.
+	if len(segments) != 3 {
+		t.Fatalf("expected 3 segments (one per emoji), got %d: %+v", len(segments), segments)
 	}
-	assertSegment(t, segments[0], emoji.KindEmoji, "😀😂🎉")
+	for i, want := range []string{"😀", "😂", "🎉"} {
+		assertSegment(t, segments[i], emoji.KindEmoji, want)
+	}
 }
 
 func TestSplit_skinToneModifier(t *testing.T) {
