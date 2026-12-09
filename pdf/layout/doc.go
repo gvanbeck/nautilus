@@ -37,6 +37,7 @@
 //   - [Spacer]    — reserves vertical space without drawing
 //   - [HRFlowable] — solid horizontal rule bar
 //   - [KeepTogether] — prevents splitting a group across frames
+//   - [Table]     — a pdf.Table that splits between row groups
 //
 // # Action flowables (zero-height control signals)
 //

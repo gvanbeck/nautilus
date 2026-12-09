@@ -18,6 +18,15 @@ All notable changes to this project will be documented in this file.
   each explicit line on one line, truncated to the cell width.
 - `Row.KeepWithNext` keeps a row and the next N rows in one row group, so a
   page break never falls between them.
+- `Table.Prepare` returns a `PreparedTable`: the resolved row groups with their
+  heights (`Groups`) and `DrawGroups` to draw any run of groups at any
+  position. `Table.Draw` is built on it.
+
+#### Layout (`pdf/layout`)
+
+- `layout.Table` turns a `pdf.Table` into a flowable that splits only between
+  row groups (never inside a rowspan or a `KeepWithNext` run), so tables
+  paginate inside a `DocTemplate` like any other content.
 
 ---
 

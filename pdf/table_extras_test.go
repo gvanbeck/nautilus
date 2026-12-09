@@ -60,6 +60,57 @@ func TestBuildRowGroups_keepWithNextClamped(t *testing.T) {
 	}
 }
 
+// Prepare exposes the row groups with their heights.
+func TestPrepare_groups(t *testing.T) {
+	doc := newTestTableDoc(t)
+	tbl := doc.NewTable(TableConfig{ColWidths: []float64{60, 40}})
+	for i := range 6 {
+		row := Row{Height: 20, Cells: []Cell{{Text: "a"}, {Text: "b"}}}
+		if i == 2 {
+			row.KeepWithNext = 2
+		}
+		tbl.AddRow(row)
+	}
+	p, err := tbl.Prepare()
+	if err != nil {
+		t.Fatalf("Prepare: %v", err)
+	}
+	want := []RowGroup{{0, 0, 20}, {1, 1, 20}, {2, 4, 60}, {5, 5, 20}}
+	if !reflect.DeepEqual(p.Groups(), want) {
+		t.Errorf("groups = %v, want %v", p.Groups(), want)
+	}
+	if p.Width() != 100 {
+		t.Errorf("width = %v, want 100", p.Width())
+	}
+}
+
+// DrawGroups draws a run of groups anywhere and reports the height drawn.
+func TestPrepare_drawGroups(t *testing.T) {
+	doc := newTestTableDoc(t)
+	tbl := doc.NewTable(TableConfig{ColWidths: []float64{60}})
+	for range 4 {
+		tbl.AddRow(Row{Height: 15, Cells: []Cell{{Text: "x"}}})
+	}
+	p, err := tbl.Prepare()
+	if err != nil {
+		t.Fatalf("Prepare: %v", err)
+	}
+	h, err := p.DrawGroups(1, 2, 200, 300, false, true)
+	if err != nil || h != 30 {
+		t.Errorf("DrawGroups = %v, %v; want 30, nil", h, err)
+	}
+	if h, _ := p.DrawGroups(3, 1, 0, 0, true, true); h != 0 {
+		t.Errorf("empty range drew %v", h)
+	}
+}
+
+func TestPrepare_noColumns(t *testing.T) {
+	doc := newTestTableDoc(t)
+	if _, err := doc.NewTable(TableConfig{}).Prepare(); err == nil {
+		t.Error("Prepare without column widths must fail")
+	}
+}
+
 func TestResolveStyle_underlineNoWrap(t *testing.T) {
 	doc := newTestTableDoc(t)
 	tbl := doc.NewTable(TableConfig{ColWidths: []float64{50}, DefaultCellStyle: CellStyle{NoWrap: true}})

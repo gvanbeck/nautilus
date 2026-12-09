@@ -350,28 +350,13 @@ func (t *Table) Draw() error {
 		return nil
 	}
 
-	// ── Step 1: resolve the cell grid ───────────────────────────────────
-	placed, err := t.resolveGrid()
+	// ── Steps 1-4: grid, styles, row heights and row groups ─────────────
+	p, err := t.Prepare()
 	if err != nil {
 		return err
 	}
-
-	// Pre-compute resolved styles once per cell.
-	for i := range placed {
-		placed[i].style = t.resolveStyle(placed[i].cell, t.rows[placed[i].row].Background)
-	}
-
-	// ── Step 2: compute column x positions ──────────────────────────────
+	placed, rowH := p.placed, p.rowH
 	colX := t.colPositions()
-
-	// ── Step 3: resolve row heights ─────────────────────────────────────
-	rowH, err := t.resolveRowHeights(placed)
-	if err != nil {
-		return err
-	}
-
-	// ── Step 4: build row groups (must stay on same page) ───────────────
-	groups := t.buildRowGroups(placed)
 
 	// ── Step 5: paginate and render ──────────────────────────────────────
 	contY := t.continuationY()
@@ -380,8 +365,9 @@ func (t *Table) Draw() error {
 	segTopY := curY // top Y of the current page segment (for outer border)
 	isFirst := true
 
-	for _, grp := range groups {
-		grpH := sumF(rowH[grp.startRow : grp.endRow+1])
+	for _, g := range p.groups {
+		grp := rowGroup{startRow: g.Start, endRow: g.End}
+		grpH := g.Height
 
 		// Page overflow: start new page when group doesn't fit and we're not
 		// already at the top of the page (contY).  Using contY rather than
@@ -434,6 +420,82 @@ func (t *Table) Draw() error {
 
 	t.currentY = curY
 	return nil
+}
+
+// ─── Prepared table ────────────────────────────────────────────────────────
+
+// RowGroup is a run of rows that must stay on one page (rowspans and
+// Row.KeepWithNext), with its total height in points.
+type RowGroup struct {
+	Start, End int // inclusive
+	Height     float64
+}
+
+// PreparedTable is a table with its grid, styles, row heights and row groups
+// resolved, so a layout engine can paginate it by group and draw any run of
+// groups at any position. Table.Draw uses it as well.
+type PreparedTable struct {
+	t      *Table
+	placed []placedCell
+	rowH   []float64
+	groups []RowGroup
+}
+
+// Prepare resolves the table. Auto row heights are measured with the
+// document's fonts: call it after fonts are registered.
+func (t *Table) Prepare() (*PreparedTable, error) {
+	if len(t.cfg.ColWidths) == 0 {
+		return nil, fmt.Errorf("pdf: table: no column widths defined")
+	}
+	placed, err := t.resolveGrid()
+	if err != nil {
+		return nil, err
+	}
+	// Pre-compute resolved styles once per cell.
+	for i := range placed {
+		placed[i].style = t.resolveStyle(placed[i].cell, t.rows[placed[i].row].Background)
+	}
+	rowH, err := t.resolveRowHeights(placed)
+	if err != nil {
+		return nil, err
+	}
+	p := &PreparedTable{t: t, placed: placed, rowH: rowH}
+	for _, g := range t.buildRowGroups(placed) {
+		p.groups = append(p.groups, RowGroup{Start: g.startRow, End: g.endRow, Height: sumF(rowH[g.startRow : g.endRow+1])})
+	}
+	return p, nil
+}
+
+// Groups returns the row groups in order.
+func (p *PreparedTable) Groups() []RowGroup { return p.groups }
+
+// Width is the sum of the column widths.
+func (p *PreparedTable) Width() float64 { return p.t.cfg.tableWidth() }
+
+// DrawGroups draws groups [from, to] (inclusive) with the table's top-left
+// corner at (x, y), plus the outer border of that segment: Top only when
+// firstSegment, Bottom only when lastSegment. Returns the height drawn; an
+// empty or out-of-range run draws nothing.
+func (p *PreparedTable) DrawGroups(from, to int, x, y float64, firstSegment, lastSegment bool) (float64, error) {
+	if from < 0 || to >= len(p.groups) || from > to {
+		return 0, nil
+	}
+	colX := p.t.colPositionsAt(x)
+	curY := y
+	for _, g := range p.groups[from : to+1] {
+		if !p.t.doc.countingMode {
+			if err := p.t.renderCellGroup(p.placed, p.rowH, colX, curY, g.Start, g.End); err != nil {
+				return 0, err
+			}
+		}
+		curY += g.Height
+	}
+	if !p.t.doc.countingMode {
+		if err := p.t.drawSegmentBorderAt(x, y, curY-y, firstSegment, lastSegment); err != nil {
+			return 0, err
+		}
+	}
+	return curY - y, nil
 }
 
 // ─── Internal helpers ──────────────────────────────────────────────────────
@@ -787,9 +849,11 @@ func (t *Table) effectiveFont(style CellStyle) (name string, size float64) {
 }
 
 // colPositions returns the absolute x position of each column's left edge.
-func (t *Table) colPositions() []float64 {
+func (t *Table) colPositions() []float64 { return t.colPositionsAt(t.cfg.X) }
+
+// colPositionsAt is colPositions for a table whose left edge is at x.
+func (t *Table) colPositionsAt(x float64) []float64 {
 	pos := make([]float64, len(t.cfg.ColWidths))
-	x := t.cfg.X
 	for i, w := range t.cfg.ColWidths {
 		pos[i] = x
 		x += w
@@ -820,6 +884,11 @@ func (t *Table) continuationY() float64 {
 //   - Last segment only:  Bottom side.
 //   - Every segment:      Left and Right sides.
 func (t *Table) drawSegmentBorder(topY, height float64, isFirst, isLast bool) error {
+	return t.drawSegmentBorderAt(t.cfg.X, topY, height, isFirst, isLast)
+}
+
+// drawSegmentBorderAt is drawSegmentBorder for a table whose left edge is at x.
+func (t *Table) drawSegmentBorderAt(x, topY, height float64, isFirst, isLast bool) error {
 	b := t.cfg.Border
 	seg := Border{}
 	if isFirst {
@@ -831,7 +900,7 @@ func (t *Table) drawSegmentBorder(topY, height float64, isFirst, isLast bool) er
 	seg.Left = b.Left
 	seg.Right = b.Right
 
-	return t.doc.DrawBorder(t.cfg.X, topY, t.cfg.tableWidth(), height, seg)
+	return t.doc.DrawBorder(x, topY, t.cfg.tableWidth(), height, seg)
 }
 
 // renderRowRange renders the cells in rows [startRow, endRow] (inclusive) at
