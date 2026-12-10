@@ -8,6 +8,7 @@ import (
 	_ "image/png"  // Cell.Image: decode PNG dimensions
 	"math"
 	"strings"
+	"unicode"
 )
 
 // ─── Alignment ─────────────────────────────────────────────────────────────
@@ -114,6 +115,10 @@ type RichSpan struct {
 	// Color overrides the text colour for this run.
 	// When nil the cell style's TextColor (defaulting to black) is used.
 	Color *Color
+
+	// Underline draws a line under this run (the cell style's Underline
+	// underlines every run).
+	Underline bool
 }
 
 // Cell is a single table cell with text content and optional style overrides.
@@ -504,7 +509,8 @@ func (p *PreparedTable) DrawGroups(from, to int, x, y float64, firstSegment, las
 }
 
 // SplitRow splits single-row group g so that its first part is at most availH
-// high: each cell keeps the wrapped lines that fit, the rest moves to a second
+// high: each cell keeps the wrapped lines (of its Text or Spans) that fit, the
+// rest moves to a second
 // row; an image stays in the first part. The two parts become one-row tables
 // with this table's configuration: the first fixed at the height its lines
 // take, the second at the height of the remaining lines and still SplitInRow
@@ -545,7 +551,24 @@ func (p *PreparedTable) SplitRow(g int, availH float64) (head, tail *Table, ok b
 		hc.RowSpan, tc.RowSpan = 1, 1
 		hc.Style.Border.Bottom, tc.Style.Border.Top = NoBorder, NoBorder
 		tc.Image, tc.Text, tc.Spans = nil, "", nil
-		if pc.cell.Image == nil && pc.cell.Spans == nil && pc.cell.Text != "" {
+		if pc.cell.Image == nil && pc.cell.Spans != nil {
+			lines, err := p.t.doc.wrapSpans(pc.cell.Spans, pc.width-st.Padding.Left-st.Padding.Right, fs, fn)
+			if err != nil {
+				return nil, nil, false
+			}
+			n := int((availH - pad) / lh)
+			if n < 1 {
+				return nil, nil, false
+			}
+			n = min(n, len(lines))
+			hc.Spans = spansOfLines(lines[:n])
+			headH = max(headH, float64(n)*lh+pad)
+			if len(lines) > n {
+				tc.Spans = spansOfLines(lines[n:])
+				tailH = max(tailH, float64(len(lines)-n)*lh+pad)
+				moved = true
+			}
+		} else if pc.cell.Image == nil && pc.cell.Text != "" {
 			var lines []string
 			for _, para := range strings.Split(pc.cell.Text, "\n") {
 				if st.NoWrap {
@@ -831,7 +854,7 @@ func (t *Table) measureCellHeight(pc placedCell) float64 {
 		if fn != "" && fs > 0 {
 			t.doc.SetFont(fn, fs) //nolint:errcheck
 		}
-		lines, err := t.wrapSpans(pc.cell.Spans, contentW, fs, fn)
+		lines, err := t.doc.wrapSpans(pc.cell.Spans, contentW, fs, fn)
 		if err != nil || len(lines) == 0 {
 			return t.doc.lineHeight() + vPad
 		}
@@ -1157,6 +1180,28 @@ func (t *Table) underline(line string, x, y float64, style CellStyle) {
 	t.doc.DrawLine(x, y+fs, x+w, y+fs, 0.5, col)
 }
 
+// underlineRun draws a 0.5 pt line under one rendered span run from x to
+// endX, after its separating space, at the same height as underline. The
+// run's font is still active.
+func (t *Table) underlineRun(run spanRun, x, endX, y, fs float64, style CellStyle) {
+	if strings.HasPrefix(run.text, " ") {
+		if w, err := t.doc.pdf.MeasureTextWidth(" "); err == nil {
+			x += w
+		}
+	}
+	if endX <= x {
+		return
+	}
+	col := ColorBlack
+	switch {
+	case run.color != nil:
+		col = *run.color
+	case style.TextColor != nil:
+		col = *style.TextColor
+	}
+	t.doc.DrawLine(x, y+fs, endX, y+fs, 0.5, col)
+}
+
 // truncateLine shortens line rune by rune until it fits maxW (NoWrap).
 func (t *Table) truncateLine(line string, maxW float64) string {
 	r := []rune(line)
@@ -1200,46 +1245,80 @@ func (t *Table) renderCellImage(b []byte, contentX, contentY, contentW, cellH fl
 
 // ─── Rich-span layout ──────────────────────────────────────────────────────
 
-// spanRun is an internal segment produced by wrapSpans.
-// The text field may begin with a leading " " for runs that are not the first
-// on their line; this preserves correct inter-word spacing during rendering.
+// spanRun is an internal segment produced by wrapSpans. A run that starts a
+// new word on its line (not the first word) begins with the separating " ";
+// a run that continues a word across a style change has none.
 type spanRun struct {
-	text     string
-	fontName string
-	color    *Color
+	text      string
+	fontName  string
+	color     *Color
+	underline bool
+}
+
+// spanFrag is the part of a word that lies in one span.
+type spanFrag struct {
+	text      string
+	fontName  string
+	color     *Color
+	underline bool
+}
+
+// spanWord is a word of one or more fragments with no whitespace between
+// them, or a hard newline.
+type spanWord struct {
+	frags   []spanFrag
+	isBreak bool
 }
 
 // wrapSpans lays out a []RichSpan into wrapped lines suitable for rendering
-// inside a table cell.  Each line is a []spanRun.  Runs on the same line with
-// the same FontName and Color are merged to reduce PDF draw calls.
+// inside a table cell.  Each line is a []spanRun.  Only whitespace in the text
+// separates words: a style change inside a word or before punctuation adds no
+// space (as in a reportlab Paragraph).  Runs on the same line with the same
+// FontName, Color and Underline are merged to reduce PDF draw calls.
 //
 //   - contentW: available horizontal width in points.
 //   - defSize:  font size to use for measurement (should be positive).
 //   - defFont:  fallback font name for runs that have no FontName set.
-func (t *Table) wrapSpans(spans []RichSpan, contentW, defSize float64, defFont string) ([][]spanRun, error) {
-	// ── Step 1: flatten to individual words with metadata ─────────────────
-	type styledWord struct {
-		text     string
-		fontName string
-		color    *Color
-		isBreak  bool // hard newline sentinel
-	}
-
-	var words []styledWord
+//
+// The active font is left at the last measured run.
+func (d *Document) wrapSpans(spans []RichSpan, contentW, defSize float64, defFont string) ([][]spanRun, error) {
+	// ── Step 1: words of fragments, split at whitespace and newlines ──────
+	var words []spanWord
+	open := false // the last word continues into the next span
 	for _, sp := range spans {
-		fn := sp.FontName
-		if fn == "" {
-			fn = defFont
+		f := spanFrag{fontName: sp.FontName, color: sp.Color, underline: sp.Underline}
+		if f.fontName == "" {
+			f.fontName = defFont
 		}
-		parts := strings.Split(sp.Text, "\n")
-		for i, part := range parts {
-			if i > 0 {
-				words = append(words, styledWord{isBreak: true})
+		var b strings.Builder
+		flush := func() {
+			if b.Len() == 0 {
+				return
 			}
-			for _, w := range strings.Fields(part) {
-				words = append(words, styledWord{text: w, fontName: fn, color: sp.Color})
+			f.text = b.String()
+			b.Reset()
+			if open {
+				w := &words[len(words)-1]
+				w.frags = append(w.frags, f)
+			} else {
+				words = append(words, spanWord{frags: []spanFrag{f}})
+			}
+			open = true
+		}
+		for _, r := range sp.Text {
+			switch {
+			case r == '\n':
+				flush()
+				words = append(words, spanWord{isBreak: true})
+				open = false
+			case unicode.IsSpace(r):
+				flush()
+				open = false
+			default:
+				b.WriteRune(r)
 			}
 		}
+		flush()
 	}
 
 	if len(words) == 0 {
@@ -1250,13 +1329,11 @@ func (t *Table) wrapSpans(spans []RichSpan, contentW, defSize float64, defFont s
 	var lines [][]spanRun
 	var curLine []spanRun
 	curWidth := 0.0
-	firstOnLine := true
 
 	flushLine := func() {
 		lines = append(lines, curLine)
 		curLine = nil
 		curWidth = 0.0
-		firstOnLine = true
 	}
 
 	for _, w := range words {
@@ -1265,54 +1342,90 @@ func (t *Table) wrapSpans(spans []RichSpan, contentW, defSize float64, defFont s
 			continue
 		}
 
-		// Activate the word's font for accurate measurement.
-		if w.fontName != "" && defSize > 0 {
-			t.doc.SetFont(w.fontName, defSize) //nolint:errcheck
-		}
-
-		wordWidth, err := t.doc.measureWord(w.text)
-		if err != nil {
-			wordWidth = 0
-		}
-
-		spaceWidth := 0.0
-		if !firstOnLine {
-			spaceWidth, _ = t.doc.pdf.MeasureTextWidth(" ")
-		}
-
-		// Wrap when the word would exceed the available width.
-		if !firstOnLine && curWidth+spaceWidth+wordWidth > contentW {
-			flushLine()
-			spaceWidth = 0
-		}
-
-		prefix := ""
-		if !firstOnLine {
-			prefix = " "
-		}
-
-		// Merge with the last run when font and colour match.
-		if len(curLine) > 0 {
-			last := &curLine[len(curLine)-1]
-			if last.fontName == w.fontName && colorEqual(last.color, w.color) {
-				last.text += prefix + w.text
-				curWidth += spaceWidth + wordWidth
-				firstOnLine = false
-				continue
+		wordWidth := 0.0
+		for _, f := range w.frags {
+			if f.fontName != "" && defSize > 0 {
+				d.SetFont(f.fontName, defSize) //nolint:errcheck
+			}
+			if fw, err := d.measureWord(f.text); err == nil {
+				wordWidth += fw
 			}
 		}
 
-		curLine = append(curLine, spanRun{
-			text:     prefix + w.text,
-			fontName: w.fontName,
-			color:    w.color,
-		})
+		// The separating space is measured in the font of the word's first
+		// fragment.
+		spaceWidth := 0.0
+		if len(curLine) > 0 {
+			if fn := w.frags[0].fontName; fn != "" && defSize > 0 {
+				d.SetFont(fn, defSize) //nolint:errcheck
+			}
+			spaceWidth, _ = d.pdf.MeasureTextWidth(" ")
+			// Wrap when the word would exceed the available width.
+			if curWidth+spaceWidth+wordWidth > contentW {
+				flushLine()
+				spaceWidth = 0
+			}
+		}
+
+		for i, f := range w.frags {
+			text := f.text
+			if i == 0 && len(curLine) > 0 {
+				text = " " + text
+			}
+			// Merge with the last run when the style matches.
+			if n := len(curLine); n > 0 {
+				last := &curLine[n-1]
+				if last.fontName == f.fontName && colorEqual(last.color, f.color) && last.underline == f.underline {
+					last.text += text
+					continue
+				}
+			}
+			curLine = append(curLine, spanRun{text: text, fontName: f.fontName, color: f.color, underline: f.underline})
+		}
 		curWidth += spaceWidth + wordWidth
-		firstOnLine = false
 	}
 
 	flushLine()
 	return lines, nil
+}
+
+// WrapSpans lays out spans as a table cell does at maxWidth: one entry per
+// line, each the runs of that line (a run that starts a new word after the
+// first begins with its separating space).  Spans without a FontName use
+// defFont; every run is measured at fontSize.  Explicit newlines are
+// paragraph breaks; a trailing newline gives an empty last line.  The active
+// font changes.
+func (d *Document) WrapSpans(spans []RichSpan, maxWidth, fontSize float64, defFont string) ([][]RichSpan, error) {
+	lines, err := d.wrapSpans(spans, maxWidth, fontSize, defFont)
+	if err != nil {
+		return nil, err
+	}
+	out := make([][]RichSpan, len(lines))
+	for i, line := range lines {
+		for _, r := range line {
+			out[i] = append(out[i], RichSpan{Text: r.text, FontName: r.fontName, Color: r.color, Underline: r.underline})
+		}
+	}
+	return out, nil
+}
+
+// spansOfLines turns wrapped lines back into spans that wrap to the same
+// lines at the same width: a newline ends every line but the last.
+func spansOfLines(lines [][]spanRun) []RichSpan {
+	var out []RichSpan
+	for i, line := range lines {
+		for _, r := range line {
+			out = append(out, RichSpan{Text: r.text, FontName: r.fontName, Color: r.color, Underline: r.underline})
+		}
+		if i < len(lines)-1 {
+			if len(line) == 0 {
+				out = append(out, RichSpan{Text: "\n"})
+			} else {
+				out[len(out)-1].Text += "\n"
+			}
+		}
+	}
+	return out
 }
 
 // renderCellSpans renders a []RichSpan inside the cell content area with the
@@ -1327,7 +1440,7 @@ func (t *Table) renderCellSpans(spans []RichSpan, contentX, contentY, contentW, 
 		}
 	}
 
-	lines, err := t.wrapSpans(spans, contentW, defSize, defFont)
+	lines, err := t.doc.wrapSpans(spans, contentW, defSize, defFont)
 	if err != nil {
 		return err
 	}
@@ -1401,6 +1514,9 @@ func (t *Table) renderCellSpans(spans []RichSpan, contentX, contentY, contentW, 
 			endX, err := t.doc.WriteLine(run.text, lineX, startY)
 			if err != nil {
 				return err
+			}
+			if run.underline || style.Underline {
+				t.underlineRun(run, lineX, endX, startY, defSize, style)
 			}
 			lineX = endX
 		}
