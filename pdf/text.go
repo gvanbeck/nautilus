@@ -151,7 +151,7 @@ func (d *Document) wrapLine(text string, maxWidth float64) ([]string, error) {
 			// First word on a fresh line — always placed even if it overflows.
 			currentWords = append(currentWords, word)
 			currentWidth = wordWidth
-		} else if currentWidth+spaceWidth+wordWidth <= maxWidth {
+		} else if currentWidth+spaceWidth+wordWidth <= maxWidth+d.spaceShrinkage*spaceWidth*float64(len(currentWords)) {
 			// Word fits on the current line.
 			currentWords = append(currentWords, word)
 			currentWidth += spaceWidth + wordWidth

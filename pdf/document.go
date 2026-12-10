@@ -70,6 +70,12 @@ type Config struct {
 	// LineHeightFactor is multiplied by the current font size to obtain the
 	// line height used by WriteText.  Defaults to 1.2 when zero-valued.
 	LineHeightFactor float64
+
+	// SpaceShrinkage lets a wrapped line overrun its width by this fraction
+	// of the width of the spaces on it, as reportlab's
+	// rl_config.spaceShrinkage (0.05 there).  Zero wraps strictly at the
+	// width.
+	SpaceShrinkage float64
 }
 
 // Document represents a single PDF document.
@@ -108,6 +114,7 @@ type Document struct {
 	resolver         emoji.Resolver
 	fontSize         float64
 	lineHeightFactor float64
+	spaceShrinkage   float64
 	pageSize         PageSize
 	margins          Margins
 
@@ -146,11 +153,15 @@ func New(cfg Config) (*Document, error) {
 	if cfg.Margins.Top < 0 || cfg.Margins.Right < 0 || cfg.Margins.Bottom < 0 || cfg.Margins.Left < 0 {
 		return nil, fmt.Errorf("pdf: margins must not be negative")
 	}
+	if cfg.SpaceShrinkage < 0 {
+		return nil, fmt.Errorf("pdf: SpaceShrinkage must not be negative, got %f", cfg.SpaceShrinkage)
+	}
 
 	d := &Document{
 		resolver:         cfg.EmojiResolver,
 		fontSize:         cfg.DefaultFontSize,
 		lineHeightFactor: cfg.LineHeightFactor,
+		spaceShrinkage:   cfg.SpaceShrinkage,
 		pageSize:         cfg.PageSize,
 		margins:          cfg.Margins,
 	}

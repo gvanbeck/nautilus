@@ -1329,11 +1329,13 @@ func (d *Document) wrapSpans(spans []RichSpan, contentW, defSize float64, defFon
 	var lines [][]spanRun
 	var curLine []spanRun
 	curWidth := 0.0
+	spacesWidth := 0.0 // the separating spaces on the current line
 
 	flushLine := func() {
 		lines = append(lines, curLine)
 		curLine = nil
 		curWidth = 0.0
+		spacesWidth = 0.0
 	}
 
 	for _, w := range words {
@@ -1360,8 +1362,9 @@ func (d *Document) wrapSpans(spans []RichSpan, contentW, defSize float64, defFon
 				d.SetFont(fn, defSize) //nolint:errcheck
 			}
 			spaceWidth, _ = d.pdf.MeasureTextWidth(" ")
-			// Wrap when the word would exceed the available width.
-			if curWidth+spaceWidth+wordWidth > contentW {
+			// Wrap when the word would exceed the available width, plus
+			// the SpaceShrinkage of the spaces the line would have.
+			if curWidth+spaceWidth+wordWidth > contentW+d.spaceShrinkage*(spacesWidth+spaceWidth) {
 				flushLine()
 				spaceWidth = 0
 			}
@@ -1383,6 +1386,7 @@ func (d *Document) wrapSpans(spans []RichSpan, contentW, defSize float64, defFon
 			curLine = append(curLine, spanRun{text: text, fontName: f.fontName, color: f.color, underline: f.underline})
 		}
 		curWidth += spaceWidth + wordWidth
+		spacesWidth += spaceWidth
 	}
 
 	flushLine()
