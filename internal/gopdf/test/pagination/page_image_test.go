@@ -1,10 +1,9 @@
 package pagination
 
 import (
-	"fmt"
 	"log"
+	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/gvanbeck/nautilus/internal/gopdf"
 )
@@ -33,7 +32,7 @@ func TestPageWithImage(t *testing.T) {
 		y += imgHeight
 	}
 
-	err = pdf.WritePdf(fmt.Sprintf("page_image-%s.pdf", time.Now().Format("01-02-15-04-05")))
+	err = pdf.WritePdf(filepath.Join(t.TempDir(), "page_image.pdf"))
 	if err != nil {
 		log.Fatalln(err)
 	}

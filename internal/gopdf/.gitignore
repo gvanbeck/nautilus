@@ -1,3 +1,5 @@
 # Test output of the vendored gopdf tests: upstream writes it into the tree.
 test/out/
 examples/table/*.pdf
+# The pagination tests write into t.TempDir(); never commit a stray one.
+test/pagination/*.pdf

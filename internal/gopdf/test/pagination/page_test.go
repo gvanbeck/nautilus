@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/gvanbeck/nautilus/internal/gopdf"
 )
@@ -51,7 +51,7 @@ func TestSetY(t *testing.T) {
 		y += 20
 	}
 
-	err = pdf.WritePdf(fmt.Sprintf("page_sety-%s.pdf", time.Now().Format("01-02-15-04-05")))
+	err = pdf.WritePdf(filepath.Join(t.TempDir(), "page_sety.pdf"))
 	if err != nil {
 		log.Fatalln(err)
 	}
@@ -87,7 +87,7 @@ func TestSetNewY(t *testing.T) {
 		y += 20
 	}
 
-	err = pdf.WritePdf(fmt.Sprintf("page_setnewy-%s.pdf", time.Now().Format("01-02-15-04-05")))
+	err = pdf.WritePdf(filepath.Join(t.TempDir(), "page_setnewy.pdf"))
 	if err != nil {
 		log.Fatalln(err)
 	}
@@ -123,7 +123,7 @@ func TestSetNewXY(t *testing.T) {
 		y += 20
 	}
 
-	err = pdf.WritePdf(fmt.Sprintf("page_setnewxy-%s.pdf", time.Now().Format("01-02-15-04-05")))
+	err = pdf.WritePdf(filepath.Join(t.TempDir(), "page_setnewxy.pdf"))
 	if err != nil {
 		log.Fatalln(err)
 	}
@@ -159,7 +159,7 @@ func TestSetNewYX(t *testing.T) {
 		y += 20
 	}
 
-	err = pdf.WritePdf(fmt.Sprintf("page_setnewyx-%s.pdf", time.Now().Format("01-02-15-04-05")))
+	err = pdf.WritePdf(filepath.Join(t.TempDir(), "page_setnewyx.pdf"))
 	if err != nil {
 		log.Fatalln(err)
 	}
@@ -233,7 +233,7 @@ func TestLineBreak(t *testing.T) {
 		}
 	}
 
-	err = pdf.WritePdf("page_linebreak.pdf")
+	err = pdf.WritePdf(filepath.Join(t.TempDir(), "page_linebreak.pdf"))
 	if err != nil {
 		log.Fatalln(err)
 	}
