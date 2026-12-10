@@ -30,6 +30,10 @@ All notable changes to this project will be documented in this file.
 
 ### Fixes
 
+- Interlaced (Adam7) and 16-bit PNGs no longer fail with "Interlacing not
+  supported" / "16-bit depth not supported": they are decoded and re-encoded
+  as a plain 8-bit PNG before embedding (the same pixels; 16-bit channels
+  round down to 8 bits).
 - `emoji.Split` returns one segment per emoji cluster, as `KindEmoji`
   documents: consecutive emojis (`🎅🎆`) used to merge into one segment, which
   the resolver could not find and which measured as a single emoji.

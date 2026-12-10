@@ -157,6 +157,16 @@ func parseImg(raw *bytes.Reader) (imgInfo, error) {
 		}
 
 	} else if formatname == "png" {
+		// parsePng embeds the PNG data stream as-is and so cannot take
+		// interlaced (Adam7) or 16-bit images: decode those with image/png
+		// and re-encode them as a plain 8-bit PNG, like the gif path below.
+		if pngNeedsReencode(raw) {
+			var plain []byte
+			if plain, err = reencodePng(raw); err != nil {
+				return info, err
+			}
+			return parseImg(bytes.NewReader(plain))
+		}
 		err = parsePng(raw, &info, imgConfig)
 		if err != nil {
 			return info, err
@@ -209,6 +219,58 @@ func parseImgJpg(info *imgInfo, imgConfig image.Config) error {
 
 var pngMagicNumber = []byte{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a}
 var pngIHDR = []byte{0x49, 0x48, 0x44, 0x52}
+
+// pngNeedsReencode reports whether the IHDR chunk of a PNG declares a bit
+// depth above 8 or an interlace method, both of which parsePng rejects.
+// IHDR follows the 8-byte signature, its 4-byte length and 4-byte type:
+// width (16), height (20), bit depth (24), colour type, compression, filter,
+// interlace (28).
+func pngNeedsReencode(raw *bytes.Reader) bool {
+	head := make([]byte, 29)
+	if _, err := raw.ReadAt(head, 0); err != nil {
+		return false
+	}
+	if !bytes.Equal(head[:8], pngMagicNumber) || !bytes.Equal(head[12:16], pngIHDR) {
+		return false
+	}
+	return head[24] > 8 || head[28] != 0
+}
+
+// reencodePng decodes a PNG and writes it back non-interlaced with at most 8
+// bits per channel; the pixels stay the same, apart from 16-bit channels
+// rounding down to 8 bits.
+func reencodePng(raw *bytes.Reader) ([]byte, error) {
+	if _, err := raw.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+	img, err := png.Decode(raw)
+	if err != nil {
+		return nil, err
+	}
+	switch src := img.(type) {
+	case *image.Gray16:
+		g := image.NewGray(src.Bounds())
+		for y := src.Rect.Min.Y; y < src.Rect.Max.Y; y++ {
+			for x := src.Rect.Min.X; x < src.Rect.Max.X; x++ {
+				g.Set(x, y, src.At(x, y))
+			}
+		}
+		img = g
+	case *image.RGBA64, *image.NRGBA64:
+		n := image.NewNRGBA(src.Bounds())
+		for y := src.Bounds().Min.Y; y < src.Bounds().Max.Y; y++ {
+			for x := src.Bounds().Min.X; x < src.Bounds().Max.X; x++ {
+				n.Set(x, y, src.At(x, y))
+			}
+		}
+		img = n
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
 
 func parsePng(f *bytes.Reader, info *imgInfo, imgConfig image.Config) error {
 	// f := bytes.NewReader(raw)
