@@ -42,6 +42,21 @@ func (d *Document) WriteLine(text string, x, y float64) (float64, error) {
 	return currentX, nil
 }
 
+// WriteBaseline draws text with its baseline at y, as reportlab's drawString
+// does; WriteLine takes the top of the line instead. Emoji are not resolved.
+// No-op during the counting pass of Build.
+func (d *Document) WriteBaseline(text string, x, y float64) error {
+	if d.countingMode || text == "" {
+		return nil
+	}
+	d.pdf.SetX(x)
+	d.pdf.SetY(y)
+	if err := d.pdf.Text(text); err != nil {
+		return fmt.Errorf("pdf: write baseline %q: %w", text, err)
+	}
+	return nil
+}
+
 // WriteText renders text with automatic word wrapping within maxWidth points.
 //
 // Explicit newline characters (\n) are always honoured.  Long lines are broken

@@ -22,6 +22,11 @@ All notable changes to this project will be documented in this file.
   heights (`Groups`) and `DrawGroups` to draw any run of groups at any
   position. `Table.Draw` is built on it.
 
+#### Text (`pdf`)
+
+- `Document.WriteBaseline` draws text with its baseline at y (reportlab's
+  `drawString`), next to `WriteLine`, which takes the top of the line.
+
 #### Layout (`pdf/layout`)
 
 - `layout.Table` turns a `pdf.Table` into a flowable that splits only between
