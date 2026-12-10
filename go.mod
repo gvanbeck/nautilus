@@ -1,6 +1,6 @@
 module github.com/gvanbeck/nautilus
 
-go 1.26.1
+go 1.27.4
 
 require (
 	github.com/forPelevin/gomoji v1.4.1
