@@ -89,6 +89,11 @@ type CellStyle struct {
 	// NoWrap renders each explicit line on a single line, truncated to the
 	// content width instead of word-wrapped.
 	NoWrap bool
+
+	// Overflow, with NoWrap, draws each explicit line in full, spaces and
+	// all, past the cell edge when it is too wide, as a reportlab Paragraph
+	// of non-breaking spaces does, instead of truncating it.
+	Overflow bool
 }
 
 // ─── Cell ──────────────────────────────────────────────────────────────────
@@ -939,6 +944,9 @@ func (t *Table) resolveStyle(cell Cell, rowBg *Color) CellStyle {
 	if cs.NoWrap {
 		s.NoWrap = true
 	}
+	if cs.Overflow {
+		s.Overflow = true
+	}
 
 	return s
 }
@@ -1104,19 +1112,9 @@ func (t *Table) renderCellGroup(placed []placedCell, rowH []float64, colX []floa
 //   - cellH: total outer cell height (including padding), used for VAlign.
 //   - style: resolved cell style, used for alignment and padding values.
 func (t *Table) renderCellText(text string, contentX, contentY, contentW, cellH float64, style CellStyle) error {
-	// Word-wrap: split explicit newlines first, then wrap each paragraph
-	// (or truncate it with NoWrap).
-	var lines []string
-	for _, para := range strings.Split(text, "\n") {
-		if style.NoWrap {
-			lines = append(lines, t.truncateLine(para, contentW))
-			continue
-		}
-		wrapped, err := t.doc.wrapLine(para, contentW)
-		if err != nil {
-			return err
-		}
-		lines = append(lines, wrapped...)
+	lines, err := t.cellLines(text, contentW, style)
+	if err != nil {
+		return err
 	}
 	if len(lines) == 0 {
 		return nil
@@ -1200,6 +1198,28 @@ func (t *Table) underlineRun(run spanRun, x, endX, y, fs float64, style CellStyl
 		col = *style.TextColor
 	}
 	t.doc.DrawLine(x, y+fs, endX, y+fs, 0.5, col)
+}
+
+// cellLines splits text into the lines a cell draws: explicit newlines first,
+// then each paragraph word-wrapped to contentW, or with NoWrap truncated to it
+// (kept whole with Overflow).
+func (t *Table) cellLines(text string, contentW float64, style CellStyle) ([]string, error) {
+	var lines []string
+	for _, para := range strings.Split(text, "\n") {
+		switch {
+		case style.NoWrap && style.Overflow:
+			lines = append(lines, para)
+		case style.NoWrap:
+			lines = append(lines, t.truncateLine(para, contentW))
+		default:
+			wrapped, err := t.doc.wrapLine(para, contentW)
+			if err != nil {
+				return nil, err
+			}
+			lines = append(lines, wrapped...)
+		}
+	}
+	return lines, nil
 }
 
 // truncateLine shortens line rune by rune until it fits maxW (NoWrap).

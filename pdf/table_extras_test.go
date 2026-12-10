@@ -176,6 +176,26 @@ func TestDraw_cellImageInvalid(t *testing.T) {
 	}
 }
 
+// Overflow keeps a NoWrap line whole, with its runs of spaces; without it the
+// line is truncated to the cell, and without NoWrap it wraps.
+func TestCellLines_overflow(t *testing.T) {
+	doc := newTestTableDoc(t)
+	tbl := doc.NewTable(TableConfig{ColWidths: []float64{40}})
+	text := "handtekening leerkracht      handtekening directeur\nnamen"
+	got, err := tbl.cellLines(text, 40, CellStyle{NoWrap: true, Overflow: true})
+	if err != nil || len(got) != 2 || got[0] != "handtekening leerkracht      handtekening directeur" || got[1] != "namen" {
+		t.Errorf("overflow: %q %v", got, err)
+	}
+	cut, _ := tbl.cellLines(text, 40, CellStyle{NoWrap: true})
+	wrapped, _ := tbl.cellLines(text, 40, CellStyle{})
+	if len(cut) != 2 || len(cut[0]) >= len(got[0]) || len(wrapped) <= 2 {
+		t.Errorf("truncated %q, wrapped %q", cut, wrapped)
+	}
+	if s := tbl.resolveStyle(Cell{Style: CellStyle{NoWrap: true, Overflow: true}}, nil); !s.Overflow {
+		t.Error("Overflow lost in resolveStyle")
+	}
+}
+
 func TestDraw_underlineAndNoWrap(t *testing.T) {
 	doc := newTestTableDoc(t)
 	tbl := doc.NewTable(TableConfig{X: 10, Y: 10, ColWidths: []float64{40}})
