@@ -76,6 +76,12 @@ type Config struct {
 	// rl_config.spaceShrinkage (0.05 there).  Zero wraps strictly at the
 	// width.
 	SpaceShrinkage float64
+
+	// SplitLongWords splits a word wider than the line by character, as
+	// reportlab's splitLongWords: the first piece fills the rest of the
+	// current line, each next piece a full line.  When false such a word
+	// overflows on a line of its own.
+	SplitLongWords bool
 }
 
 // Document represents a single PDF document.
@@ -115,6 +121,7 @@ type Document struct {
 	fontSize         float64
 	lineHeightFactor float64
 	spaceShrinkage   float64
+	splitLongWords   bool
 	pageSize         PageSize
 	margins          Margins
 
@@ -162,6 +169,7 @@ func New(cfg Config) (*Document, error) {
 		fontSize:         cfg.DefaultFontSize,
 		lineHeightFactor: cfg.LineHeightFactor,
 		spaceShrinkage:   cfg.SpaceShrinkage,
+		splitLongWords:   cfg.SplitLongWords,
 		pageSize:         cfg.PageSize,
 		margins:          cfg.Margins,
 	}

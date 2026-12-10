@@ -8,7 +8,6 @@ import (
 	_ "image/png"  // Cell.Image: decode PNG dimensions
 	"math"
 	"strings"
-	"unicode"
 )
 
 // ─── Alignment ─────────────────────────────────────────────────────────────
@@ -1284,10 +1283,79 @@ type spanFrag struct {
 }
 
 // spanWord is a word of one or more fragments with no whitespace between
-// them, or a hard newline.
+// them, or a hard newline.  split marks a piece of a long word that was
+// split by character, so it is not split again.
 type spanWord struct {
 	frags   []spanFrag
 	isBreak bool
+	split   bool
+}
+
+// spanWordWidth measures w, each fragment in its own font at size.
+func (d *Document) spanWordWidth(w spanWord, size float64) float64 {
+	width := 0.0
+	for _, f := range w.frags {
+		if f.fontName != "" && size > 0 {
+			d.SetFont(f.fontName, size) //nolint:errcheck
+		}
+		if fw, err := d.measureWord(f.text); err == nil {
+			width += fw
+		}
+	}
+	return width
+}
+
+// appendSpanWord adds w to line, with a separating space when the line is
+// not empty, merging runs of the same style.
+func (d *Document) appendSpanWord(line *[]spanRun, w spanWord) {
+	for i, f := range w.frags {
+		text := f.text
+		if i == 0 && len(*line) > 0 {
+			text = " " + text
+		}
+		if n := len(*line); n > 0 {
+			last := &(*line)[n-1]
+			if last.fontName == f.fontName && colorEqual(last.color, f.color) && last.underline == f.underline {
+				last.text += text
+				continue
+			}
+		}
+		*line = append(*line, spanRun{text: text, fontName: f.fontName, color: f.color, underline: f.underline})
+	}
+}
+
+// splitSpanWord cuts w by character as reportlab's _splitFragWord: a piece
+// ends where the next character would pass maxWidth, the first measured from
+// lineWidth (so it may be empty), the others from the start of a line; each
+// character keeps the style of its fragment.  Every piece is marked split.
+func (d *Document) splitSpanWord(w spanWord, lineWidth, maxWidth, size float64) []spanWord {
+	var pieces []spanWord
+	cur := spanWord{split: true}
+	for _, f := range w.frags {
+		if f.fontName != "" && size > 0 {
+			d.SetFont(f.fontName, size) //nolint:errcheck
+		}
+		for _, r := range f.text {
+			cw, err := d.measureWord(string(r))
+			if err != nil {
+				cw = 0
+			}
+			if lineWidth+cw > maxWidth && (len(cur.frags) > 0 || cw <= maxWidth) {
+				pieces = append(pieces, cur)
+				cur = spanWord{split: true}
+				lineWidth = 0
+			}
+			if n := len(cur.frags); n > 0 && cur.frags[n-1].fontName == f.fontName && colorEqual(cur.frags[n-1].color, f.color) && cur.frags[n-1].underline == f.underline {
+				cur.frags[n-1].text += string(r)
+			} else {
+				g := f
+				g.text = string(r)
+				cur.frags = append(cur.frags, g)
+			}
+			lineWidth += cw
+		}
+	}
+	return append(pieces, cur)
 }
 
 // wrapSpans lays out a []RichSpan into wrapped lines suitable for rendering
@@ -1331,7 +1399,7 @@ func (d *Document) wrapSpans(spans []RichSpan, contentW, defSize float64, defFon
 				flush()
 				words = append(words, spanWord{isBreak: true})
 				open = false
-			case unicode.IsSpace(r):
+			case isBreakSpace(r):
 				flush()
 				open = false
 			default:
@@ -1358,21 +1426,14 @@ func (d *Document) wrapSpans(spans []RichSpan, contentW, defSize float64, defFon
 		spacesWidth = 0.0
 	}
 
-	for _, w := range words {
+	for i := 0; i < len(words); i++ {
+		w := words[i]
 		if w.isBreak {
 			flushLine()
 			continue
 		}
 
-		wordWidth := 0.0
-		for _, f := range w.frags {
-			if f.fontName != "" && defSize > 0 {
-				d.SetFont(f.fontName, defSize) //nolint:errcheck
-			}
-			if fw, err := d.measureWord(f.text); err == nil {
-				wordWidth += fw
-			}
-		}
+		wordWidth := d.spanWordWidth(w, defSize)
 
 		// The separating space is measured in the font of the word's first
 		// fragment.
@@ -1382,29 +1443,38 @@ func (d *Document) wrapSpans(spans []RichSpan, contentW, defSize float64, defFon
 				d.SetFont(fn, defSize) //nolint:errcheck
 			}
 			spaceWidth, _ = d.pdf.MeasureTextWidth(" ")
-			// Wrap when the word would exceed the available width, plus
-			// the SpaceShrinkage of the spaces the line would have.
-			if curWidth+spaceWidth+wordWidth > contentW+d.spaceShrinkage*(spacesWidth+spaceWidth) {
-				flushLine()
-				spaceWidth = 0
+		}
+		// Wrap when the word would exceed the available width, plus the
+		// SpaceShrinkage of the spaces the line would have.
+		tooWide := curWidth+spaceWidth+wordWidth > contentW+d.spaceShrinkage*(spacesWidth+spaceWidth)
+		if tooWide && d.splitLongWords && !w.split && wordWidth > contentW {
+			// A long word: the first piece fills the rest of this line,
+			// which then ends; the others follow as ordinary words.
+			lineWidth := 0.0
+			if len(curLine) > 0 {
+				lineWidth = curWidth + spaceWidth
 			}
+			pieces := d.splitSpanWord(w, lineWidth, contentW, defSize)
+			first := pieces[0]
+			if len(first.frags) > 0 {
+				first.split = true
+				words[i] = first
+				w, wordWidth = first, d.spanWordWidth(first, defSize)
+				d.appendSpanWord(&curLine, w)
+			}
+			flushLine()
+			rest := make([]spanWord, 0, len(pieces)-1+len(words)-i-1)
+			rest = append(rest, pieces[1:]...)
+			rest = append(rest, words[i+1:]...)
+			words = append(words[:i+1], rest...)
+			continue
+		}
+		if len(curLine) > 0 && tooWide {
+			flushLine()
+			spaceWidth = 0
 		}
 
-		for i, f := range w.frags {
-			text := f.text
-			if i == 0 && len(curLine) > 0 {
-				text = " " + text
-			}
-			// Merge with the last run when the style matches.
-			if n := len(curLine); n > 0 {
-				last := &curLine[n-1]
-				if last.fontName == f.fontName && colorEqual(last.color, f.color) && last.underline == f.underline {
-					last.text += text
-					continue
-				}
-			}
-			curLine = append(curLine, spanRun{text: text, fontName: f.fontName, color: f.color, underline: f.underline})
-		}
+		d.appendSpanWord(&curLine, w)
 		curWidth += spaceWidth + wordWidth
 		spacesWidth += spaceWidth
 	}

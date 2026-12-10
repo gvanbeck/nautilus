@@ -3,6 +3,7 @@ package pdf
 import (
 	"fmt"
 	"strings"
+	"unicode"
 
 	"github.com/gvanbeck/nautilus/pdf/emoji"
 	"github.com/gvanbeck/nautilus/pdf/rtl"
@@ -118,16 +119,21 @@ func (d *Document) measureWord(word string) (float64, error) {
 	return total, nil
 }
 
+// isBreakSpace reports whether r separates words for wrapping: Unicode
+// white space except the no-break space, as reportlab (its _wsc).
+func isBreakSpace(r rune) bool { return r != '\u00a0' && unicode.IsSpace(r) }
+
 // wrapLine splits a single line of text (no newlines) into a slice of lines
 // that each fit within maxWidth.  When maxWidth is 0 or negative, the
-// original text is returned unchanged.
+// original text is returned unchanged.  Words are separated by white space
+// other than the no-break space; with SplitLongWords a word wider than
+// maxWidth is split by character.
 func (d *Document) wrapLine(text string, maxWidth float64) ([]string, error) {
 	if maxWidth <= 0 || text == "" {
 		return []string{text}, nil
 	}
 
-	// Split on spaces to obtain individual tokens.
-	words := strings.Fields(text)
+	words := strings.FieldsFunc(text, isBreakSpace)
 	if len(words) == 0 {
 		return []string{""}, nil
 	}
@@ -140,35 +146,95 @@ func (d *Document) wrapLine(text string, maxWidth float64) ([]string, error) {
 	var lines []string
 	var currentWords []string
 	currentWidth := 0.0
+	flush := func() {
+		lines = append(lines, strings.Join(currentWords, " "))
+		currentWords = currentWords[:0]
+		currentWidth = 0
+	}
+	// place puts a word that is not split any further.
+	place := func(word string, wordWidth float64) {
+		switch {
+		case len(currentWords) == 0:
+			// First word on a fresh line — always placed even if it overflows.
+			currentWords = append(currentWords, word)
+			currentWidth = wordWidth
+		case currentWidth+spaceWidth+wordWidth <= maxWidth+d.spaceShrinkage*spaceWidth*float64(len(currentWords)):
+			// Word fits on the current line.
+			currentWords = append(currentWords, word)
+			currentWidth += spaceWidth + wordWidth
+		default:
+			// Word does not fit — start a new line.
+			flush()
+			currentWords = append(currentWords, word)
+			currentWidth = wordWidth
+		}
+	}
 
 	for _, word := range words {
 		wordWidth, err := d.measureWord(word)
 		if err != nil {
 			return nil, err
 		}
-
-		if len(currentWords) == 0 {
-			// First word on a fresh line — always placed even if it overflows.
-			currentWords = append(currentWords, word)
-			currentWidth = wordWidth
-		} else if currentWidth+spaceWidth+wordWidth <= maxWidth+d.spaceShrinkage*spaceWidth*float64(len(currentWords)) {
-			// Word fits on the current line.
-			currentWords = append(currentWords, word)
-			currentWidth += spaceWidth + wordWidth
-		} else {
-			// Word does not fit — start a new line.
-			lines = append(lines, strings.Join(currentWords, " "))
-			currentWords = currentWords[:0]
-			currentWords = append(currentWords, word)
-			currentWidth = wordWidth
+		newWidth := wordWidth
+		if len(currentWords) > 0 {
+			newWidth = currentWidth + spaceWidth + wordWidth
 		}
+		limit := maxWidth + d.spaceShrinkage*spaceWidth*float64(len(currentWords))
+		if d.splitLongWords && newWidth > limit && wordWidth > maxWidth {
+			// The first piece fills the rest of this line, which then ends;
+			// the other pieces follow as ordinary words.
+			lineWidth := 0.0
+			if len(currentWords) > 0 {
+				lineWidth = currentWidth + spaceWidth
+			}
+			pieces, err := d.splitWord(word, lineWidth, maxWidth)
+			if err != nil {
+				return nil, err
+			}
+			if pieces[0] != "" {
+				currentWords = append(currentWords, pieces[0])
+			}
+			flush()
+			for _, p := range pieces[1:] {
+				pw, err := d.measureWord(p)
+				if err != nil {
+					return nil, err
+				}
+				place(p, pw)
+			}
+			continue
+		}
+		place(word, wordWidth)
 	}
 
 	if len(currentWords) > 0 {
-		lines = append(lines, strings.Join(currentWords, " "))
+		flush()
 	}
 
 	return lines, nil
+}
+
+// splitWord cuts word by character as reportlab's _splitWord: a piece ends
+// where the next character would pass maxWidth, the first measured from
+// lineWidth (the rest of the current line, so it may be empty), the others
+// from the start of a line.
+func (d *Document) splitWord(word string, lineWidth, maxWidth float64) ([]string, error) {
+	var pieces []string
+	var cur strings.Builder
+	for _, r := range word {
+		cw, err := d.measureWord(string(r))
+		if err != nil {
+			return nil, err
+		}
+		if lineWidth+cw > maxWidth && (cur.Len() > 0 || cw <= maxWidth) {
+			pieces = append(pieces, cur.String())
+			cur.Reset()
+			lineWidth = 0
+		}
+		cur.WriteRune(r)
+		lineWidth += cw
+	}
+	return append(pieces, cur.String()), nil
 }
 
 // WrapLine splits a single line of text (no newlines) into a slice of lines
