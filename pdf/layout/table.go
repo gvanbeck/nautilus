@@ -18,6 +18,13 @@ type Table struct {
 
 	// Before and After add vertical space around the table.
 	Before, After float64
+
+	// SplitTallerThan, when > 0, lets Split cut a single pdf.Row.SplitInRow
+	// row that is taller than this height (usually a full frame) at a line
+	// boundary, at the height still free in the current frame (reportlab's
+	// splitInRow). The parts are tables of their own: an outer
+	// TableConfig.Border is drawn per part.
+	SplitTallerThan float64
 }
 
 // NewTable wraps t as a flowable.
@@ -65,6 +72,22 @@ func (lt *Table) Split(_ *pdf.Document, _, availH float64) []Flowable {
 		}
 		h += gh
 		cut = i + 1
+	}
+	if cut == lt.from && lt.SplitTallerThan > 0 && lt.prep.Groups()[lt.from].Height > lt.SplitTallerThan {
+		if head, tail, ok := lt.prep.SplitRow(lt.from, availH); ok {
+			hp, tp := NewTable(head), NewTable(tail)
+			hp.Before = lt.Before
+			tp.SplitTallerThan = lt.SplitTallerThan
+			parts := []Flowable{hp, tp}
+			if lt.from < lt.to {
+				rest := *lt
+				rest.from, rest.Before = lt.from+1, 0
+				parts = append(parts, &rest)
+			} else {
+				tp.After = lt.After
+			}
+			return parts
+		}
 	}
 	if cut == lt.from || cut > lt.to {
 		return nil

@@ -32,6 +32,11 @@ All notable changes to this project will be documented in this file.
 - `layout.Table` turns a `pdf.Table` into a flowable that splits only between
   row groups (never inside a rowspan or a `KeepWithNext` run), so tables
   paginate inside a `DocTemplate` like any other content.
+- `layout.Table.SplitTallerThan` with `pdf.Row.SplitInRow` splits a row that
+  does not fit any frame at a line boundary (`PreparedTable.SplitRow`),
+  reportlab's splitInRow for a tall row.
+- `pdf.NoBorder` (a `BorderSpec` with negative thickness) draws no line, also
+  where the table default would draw one.
 
 ### Fixes
 

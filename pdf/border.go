@@ -48,7 +48,9 @@ const (
 
 // BorderSpec defines the visual appearance of a single border side.
 type BorderSpec struct {
-	// Thickness is the line width in points.  Defaults to 1 when zero.
+	// Thickness is the line width in points.  Defaults to 1 when zero; a
+	// negative thickness draws no line, which also overrides a table default
+	// side (see NoBorder).
 	Thickness float64
 
 	// Color is the stroke color.  Defaults to black when zero-valued.
@@ -64,6 +66,10 @@ type BorderSpec struct {
 	DashArray []float64
 	DashPhase float64
 }
+
+// NoBorder is a side that draws nothing, also where the table default
+// would draw one.
+var NoBorder = &BorderSpec{Thickness: -1}
 
 // Border specifies the optional border drawn around a rectangular area.
 // A nil side pointer means that side is not drawn.
@@ -146,7 +152,7 @@ func (d *Document) DrawBorder(x, y, w, h float64, border Border) error {
 	}
 
 	for _, s := range sides {
-		if s.spec == nil {
+		if s.spec == nil || s.spec.Thickness < 0 {
 			continue
 		}
 		if err := d.drawBorderSide(s.x1, s.y1, s.x2, s.y2, s.spec); err != nil {

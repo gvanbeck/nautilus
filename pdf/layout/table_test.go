@@ -2,6 +2,7 @@ package layout
 
 import (
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/gvanbeck/nautilus/pdf"
@@ -129,5 +130,41 @@ func TestTable_PrepareErrorSurfacesInDraw(t *testing.T) {
 	}
 	if err := lt.Draw(doc, 0, 0); err == nil {
 		t.Error("Draw must return the Prepare error")
+	}
+}
+
+// A row taller than any frame, marked SplitInRow, paginates at line
+// boundaries when SplitTallerThan is set.
+func TestTable_TallRowSplits(t *testing.T) {
+	doc := newDoc(t)
+	lines := make([]string, 120)
+	for i := range lines {
+		lines[i] = "line"
+	}
+	tbl := doc.NewTable(pdf.TableConfig{ColWidths: []float64{200},
+		DefaultCellStyle: pdf.CellStyle{FontName: "regular", FontSize: 10}})
+	tbl.AddRow(pdf.Row{Height: 2000, SplitInRow: true, Cells: []pdf.Cell{{Text: strings.Join(lines, "\n")}}})
+	lt := NewTable(tbl)
+	lt.SplitTallerThan = 400
+	dt := NewDocTemplate(doc)
+	dt.AddPageTemplate(&PageTemplate{ID: "p", Frames: []*LayoutFrame{{X: 20, Y: 20, Width: 300, Height: 400}}})
+	if err := dt.Build([]Flowable{&Spacer{Height: 50}, lt}); err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if dt.pageNum < 4 {
+		t.Errorf("%d pages, want the row spread over at least 4 pages", dt.pageNum)
+	}
+}
+
+// Without SplitTallerThan the same row cannot be placed.
+func TestTable_TallRowWithoutSplitFails(t *testing.T) {
+	doc := newDoc(t)
+	tbl := doc.NewTable(pdf.TableConfig{ColWidths: []float64{200},
+		DefaultCellStyle: pdf.CellStyle{FontName: "regular", FontSize: 10}})
+	tbl.AddRow(pdf.Row{Height: 2000, SplitInRow: true, Cells: []pdf.Cell{{Text: "x"}}})
+	dt := NewDocTemplate(doc)
+	dt.AddPageTemplate(&PageTemplate{ID: "p", Frames: []*LayoutFrame{{X: 20, Y: 20, Width: 300, Height: 400}}})
+	if err := dt.Build([]Flowable{NewTable(tbl)}); err == nil {
+		t.Error("Build placed a row taller than the frame")
 	}
 }

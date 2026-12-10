@@ -175,6 +175,11 @@ type Row struct {
 	// KeepWithNext keeps this row and the next KeepWithNext rows in one row
 	// group, so they are never split across a page break.
 	KeepWithNext int
+
+	// SplitInRow lets layout.Table split this row at a line boundary when it
+	// is taller than layout.Table.SplitTallerThan (reportlab's splitInRow for
+	// an isolated tall row). Only for a row without rowspan cells.
+	SplitInRow bool
 }
 
 // ─── TableConfig ───────────────────────────────────────────────────────────
@@ -496,6 +501,87 @@ func (p *PreparedTable) DrawGroups(from, to int, x, y float64, firstSegment, las
 		}
 	}
 	return curY - y, nil
+}
+
+// SplitRow splits single-row group g so that its first part is at most availH
+// high: each cell keeps the wrapped lines that fit, the rest moves to a second
+// row; an image stays in the first part. The two parts become one-row tables
+// with this table's configuration: the first fixed at the height its lines
+// take, the second at the height of the remaining lines and still SplitInRow
+// so it can split again. The first part has no bottom border, the second no
+// top border. ok is false when g is not one SplitInRow row without rowspan,
+// when not even one line fits, or when nothing would move.
+func (p *PreparedTable) SplitRow(g int, availH float64) (head, tail *Table, ok bool) {
+	if g < 0 || g >= len(p.groups) {
+		return nil, nil, false
+	}
+	grp := p.groups[g]
+	r := grp.Start
+	if grp.End != r || !p.t.rows[r].SplitInRow {
+		return nil, nil, false
+	}
+	var cells []placedCell
+	for _, pc := range p.placed {
+		if pc.row == r {
+			if pc.rowSpan != 1 {
+				return nil, nil, false
+			}
+			cells = append(cells, pc)
+		}
+	}
+	src := p.t.rows[r]
+	hr := Row{Background: src.Background}
+	tr := Row{Background: src.Background, SplitInRow: true}
+	headH, tailH, moved := 0.0, 0.0, false
+	for _, pc := range cells {
+		st := pc.style
+		fn, fs := p.t.effectiveFont(st)
+		if fn != "" {
+			p.t.doc.SetFont(fn, fs) //nolint:errcheck
+		}
+		lh := p.t.doc.lineHeight()
+		pad := st.Padding.Top + st.Padding.Bottom
+		hc, tc := pc.cell, pc.cell
+		hc.RowSpan, tc.RowSpan = 1, 1
+		hc.Style.Border.Bottom, tc.Style.Border.Top = NoBorder, NoBorder
+		tc.Image, tc.Text, tc.Spans = nil, "", nil
+		if pc.cell.Image == nil && pc.cell.Spans == nil && pc.cell.Text != "" {
+			var lines []string
+			for _, para := range strings.Split(pc.cell.Text, "\n") {
+				if st.NoWrap {
+					lines = append(lines, para)
+					continue
+				}
+				wl, err := p.t.doc.wrapLine(para, pc.width-st.Padding.Left-st.Padding.Right)
+				if err != nil || len(wl) == 0 {
+					wl = []string{para}
+				}
+				lines = append(lines, wl...)
+			}
+			n := int((availH - pad) / lh)
+			if n < 1 {
+				return nil, nil, false
+			}
+			n = min(n, len(lines))
+			hc.Text = strings.Join(lines[:n], "\n")
+			tc.Text = strings.Join(lines[n:], "\n")
+			headH = max(headH, float64(n)*lh+pad)
+			if len(lines) > n {
+				tailH = max(tailH, float64(len(lines)-n)*lh+pad)
+				moved = true
+			}
+		}
+		hr.Cells = append(hr.Cells, hc)
+		tr.Cells = append(tr.Cells, tc)
+	}
+	if !moved {
+		return nil, nil, false
+	}
+	hr.Height, tr.Height = headH, tailH
+	head, tail = p.t.doc.NewTable(p.t.cfg), p.t.doc.NewTable(p.t.cfg)
+	head.AddRow(hr)
+	tail.AddRow(tr)
+	return head, tail, true
 }
 
 // ─── Internal helpers ──────────────────────────────────────────────────────
