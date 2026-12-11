@@ -34,6 +34,19 @@ func lineText(line []RichSpan) string {
 	return b.String()
 }
 
+// Whitespace keeps the style of the span it is in, as reportlab keeps it with
+// its fragment: "a<i> </i>b" draws the space on its own in the other font.
+func TestWrapSpans_SpaceKeepsItsStyle(t *testing.T) {
+	doc := spanDoc(t)
+	lines, err := doc.WrapSpans([]RichSpan{{Text: "facilement."}, {Text: " ", FontName: "other"}, {Text: "Nous"}}, 1000, 10, "regular")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(lines) != 1 || len(lines[0]) != 3 || lines[0][1].Text != " " || lines[0][1].FontName != "other" || lines[0][2].Text != "Nous" {
+		t.Errorf("lines = %+v, want \"facilement.\", \" \" in other, \"Nous\"", lines)
+	}
+}
+
 // A style change inside a word, or before punctuation, adds no space: only
 // whitespace in the text separates words, as in a reportlab Paragraph.
 func TestWrapSpans_GlueAcrossSpans(t *testing.T) {
@@ -52,8 +65,9 @@ func TestWrapSpans_GlueAcrossSpans(t *testing.T) {
 	if l[0].FontName != "other" || l[1].FontName != "regular" || l[1].Text != ": vet" {
 		t.Errorf("runs = %+v", l)
 	}
-	if last := l[len(l)-1]; last.Text != " los" || last.FontName != "other" {
-		t.Errorf("last run = %+v, want \" los\" in other", last)
+	// The space before "los" is in the regular span: it stays there.
+	if last, prev := l[len(l)-1], l[len(l)-2]; last.Text != "los" || last.FontName != "other" || !strings.HasSuffix(prev.Text, "en ") || prev.FontName != "regular" {
+		t.Errorf("last runs = %+v %+v, want \"… en \" in regular and \"los\" in other", prev, last)
 	}
 	var underlined []string
 	for _, r := range l {

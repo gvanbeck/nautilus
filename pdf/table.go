@@ -1423,6 +1423,22 @@ type spanWord struct {
 	frags   []spanFrag
 	isBreak bool
 	split   bool
+	// sep is the style of the whitespace before the word, which reportlab
+	// keeps with the fragment it is in ("a<i> </i>b" draws an italic
+	// space); nil = the style of the word's first fragment.
+	sep *spanFrag
+}
+
+// sepStyle is the style the separating space before w is measured and drawn in.
+func (w spanWord) sepStyle() spanFrag {
+	if w.sep != nil {
+		return *w.sep
+	}
+	return w.frags[0]
+}
+
+func sameStyle(a, b spanFrag) bool {
+	return a.fontName == b.fontName && colorEqual(a.color, b.color) && a.underline == b.underline
 }
 
 // spanWordWidth measures w, each fragment in its own font at size.
@@ -1442,19 +1458,26 @@ func (d *Document) spanWordWidth(w spanWord, size float64) float64 {
 // appendSpanWord adds w to line, with a separating space when the line is
 // not empty, merging runs of the same style.
 func (d *Document) appendSpanWord(line *[]spanRun, w spanWord) {
-	for i, f := range w.frags {
-		text := f.text
-		if i == 0 && len(*line) > 0 {
-			text = " " + text
-		}
+	add := func(text string, f spanFrag) {
 		if n := len(*line); n > 0 {
 			last := &(*line)[n-1]
 			if last.fontName == f.fontName && colorEqual(last.color, f.color) && last.underline == f.underline {
 				last.text += text
-				continue
+				return
 			}
 		}
 		*line = append(*line, spanRun{text: text, fontName: f.fontName, color: f.color, underline: f.underline})
+	}
+	for i, f := range w.frags {
+		text := f.text
+		if i == 0 && len(*line) > 0 {
+			if sep := w.sepStyle(); !sameStyle(sep, f) {
+				add(" ", sep)
+			} else {
+				text = " " + text
+			}
+		}
+		add(text, f)
 	}
 }
 
@@ -1506,7 +1529,8 @@ func (d *Document) splitSpanWord(w spanWord, lineWidth, maxWidth, size float64) 
 func (d *Document) wrapSpans(spans []RichSpan, contentW, defSize float64, defFont string) ([][]spanRun, error) {
 	// ── Step 1: words of fragments, split at whitespace and newlines ──────
 	var words []spanWord
-	open := false // the last word continues into the next span
+	open := false       // the last word continues into the next span
+	var space *spanFrag // the style of the whitespace since the last word
 	for _, sp := range spans {
 		f := spanFrag{fontName: sp.FontName, color: sp.Color, underline: sp.Underline}
 		if f.fontName == "" {
@@ -1523,7 +1547,8 @@ func (d *Document) wrapSpans(spans []RichSpan, contentW, defSize float64, defFon
 				w := &words[len(words)-1]
 				w.frags = append(w.frags, f)
 			} else {
-				words = append(words, spanWord{frags: []spanFrag{f}})
+				words = append(words, spanWord{frags: []spanFrag{f}, sep: space})
+				space = nil
 			}
 			open = true
 		}
@@ -1533,9 +1558,13 @@ func (d *Document) wrapSpans(spans []RichSpan, contentW, defSize float64, defFon
 				flush()
 				words = append(words, spanWord{isBreak: true})
 				open = false
+				space = nil
 			case isBreakSpace(r):
 				flush()
 				open = false
+				sf := f
+				sf.text = ""
+				space = &sf
 			default:
 				b.WriteRune(r)
 			}
@@ -1569,11 +1598,11 @@ func (d *Document) wrapSpans(spans []RichSpan, contentW, defSize float64, defFon
 
 		wordWidth := d.spanWordWidth(w, defSize)
 
-		// The separating space is measured in the font of the word's first
-		// fragment.
+		// The separating space is measured in the font of the whitespace
+		// before the word (see spanWord.sep).
 		spaceWidth := 0.0
 		if len(curLine) > 0 {
-			if fn := w.frags[0].fontName; fn != "" && defSize > 0 {
+			if fn := w.sepStyle().fontName; fn != "" && defSize > 0 {
 				d.SetFont(fn, defSize) //nolint:errcheck
 			}
 			spaceWidth, _ = d.pdf.MeasureTextWidth(" ")
@@ -1589,6 +1618,7 @@ func (d *Document) wrapSpans(spans []RichSpan, contentW, defSize float64, defFon
 				lineWidth = curWidth + spaceWidth
 			}
 			pieces := d.splitSpanWord(w, lineWidth, contentW, defSize)
+			pieces[0].sep = w.sep
 			first := pieces[0]
 			if len(first.frags) > 0 {
 				first.split = true
