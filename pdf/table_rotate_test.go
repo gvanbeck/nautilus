@@ -132,6 +132,42 @@ func TestDraw_fixedImageWithoutContentWidth(t *testing.T) {
 	}
 }
 
+// Row.Overlays draw a cell on top of the row from a given column, over the
+// cells beneath (as ReportLab draws a later SPAN that starts inside an
+// earlier one): it takes no grid position and does not change row heights.
+func TestOverlay(t *testing.T) {
+	doc := spanDoc(t)
+	doc.AddPage()
+	tbl := doc.NewTable(TableConfig{X: 20, Y: 20, ColWidths: []float64{40, 40, 40}, DefaultCellStyle: CellStyle{FontName: "regular", FontSize: 10}})
+	tbl.AddRow(Row{
+		Cells:    []Cell{{Text: "onder", ColSpan: 3}},
+		Overlays: []Overlay{{Col: 1, Cell: Cell{Text: "boven een twee drie vier vijf zes zeven", ColSpan: 2}}},
+	})
+	tbl.AddRow(Row{Cells: []Cell{{Text: "a"}, {Text: "b"}, {Text: "c"}}})
+	prep, err := tbl.Prepare()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if prep.rowH[0] != prep.rowH[1] {
+		t.Errorf("row heights %v: the overlay changed the first row", prep.rowH)
+	}
+	n := 0
+	for _, pc := range prep.placed {
+		if pc.overlay {
+			n++
+			if pc.col != 1 || pc.colSpan != 2 || pc.width != 80 {
+				t.Errorf("overlay placed at col %d span %d width %v", pc.col, pc.colSpan, pc.width)
+			}
+		}
+	}
+	if n != 1 {
+		t.Errorf("%d overlays placed, want 1", n)
+	}
+	if err := tbl.Draw(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // With ImageWidth and ImageHeight the image keeps that size, centred past the
 // cell when larger; without them it is fitted into the content area.
 func TestCellImagePlace(t *testing.T) {

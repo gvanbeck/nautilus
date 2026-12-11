@@ -189,6 +189,10 @@ type Row struct {
 	// details on spanning.
 	Cells []Cell
 
+	// Overlays are drawn on top of the row's cells, each from its own
+	// column (see Overlay).
+	Overlays []Overlay
+
 	// Height is the fixed row height in points.  When 0, the height is
 	// calculated automatically from the tallest cell content in the row.
 	//
@@ -652,6 +656,18 @@ type placedCell struct {
 	cell     Cell
 	width    float64   // sum of column widths for colSpan columns
 	style    CellStyle // resolved style (computed once, reused across passes)
+	overlay  bool      // from Row.Overlays: no part in the row heights
+}
+
+// Overlay is a cell drawn on top of a row from column Col (0-based), over
+// whatever cells lie beneath, after them: its background, text and borders
+// cover theirs.  It spans Cell.ColSpan columns and Cell.RowSpan rows (cut at
+// the table's edges), takes no position in the grid and does not change any
+// row height.  ReportLab draws a cell like this when a later SPAN starts
+// inside an earlier one.
+type Overlay struct {
+	Col  int
+	Cell Cell
 }
 
 // rowGroup is a set of consecutive rows that must land on the same page.
@@ -720,6 +736,24 @@ func (t *Table) resolveGrid() ([]placedCell, error) {
 				width: w,
 			})
 			col += cs
+		}
+		for _, ov := range row.Overlays {
+			if ov.Col < 0 || ov.Col >= numCols {
+				return nil, fmt.Errorf("pdf: table row %d: overlay column %d outside the %d columns", rowIdx, ov.Col, numCols)
+			}
+			cs := min(max(ov.Cell.ColSpan, 1), numCols-ov.Col)
+			rs := min(max(ov.Cell.RowSpan, 1), numRows-rowIdx)
+			w := 0.0
+			for dc := 0; dc < cs; dc++ {
+				w += t.cfg.ColWidths[ov.Col+dc]
+			}
+			placed = append(placed, placedCell{
+				row: rowIdx, col: ov.Col,
+				rowSpan: rs, colSpan: cs,
+				cell:    ov.Cell,
+				width:   w,
+				overlay: true,
+			})
 		}
 	}
 
@@ -823,7 +857,7 @@ func (t *Table) resolveRowHeights(placed []placedCell) ([]float64, error) {
 	// Fixed-height rows (Row.Height > 0) are left unchanged; only auto rows
 	// are sized by their content.
 	for _, pc := range placed {
-		if pc.rowSpan != 1 {
+		if pc.rowSpan != 1 || pc.overlay {
 			continue
 		}
 		if t.rows[pc.row].Height > 0 {
@@ -838,7 +872,7 @@ func (t *Table) resolveRowHeights(placed []placedCell) ([]float64, error) {
 	// Pass 2: cells with rowSpan > 1 may require extra height distributed
 	// over the last of the spanned rows — only when all spanned rows are auto.
 	for _, pc := range placed {
-		if pc.rowSpan <= 1 {
+		if pc.rowSpan <= 1 || pc.overlay {
 			continue
 		}
 		// If any of the spanned rows has a fixed height, skip expansion.
