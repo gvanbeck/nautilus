@@ -93,6 +93,19 @@ type CellStyle struct {
 	// all, past the cell edge when it is too wide, as a reportlab Paragraph
 	// of non-breaking spaces does, instead of truncating it.
 	Overflow bool
+
+	// Rotate90 draws the text turned 90° counter-clockwise, read from bottom
+	// to top: lines wrap at the content height and stack from left to right.
+	// VAlign places each line along the cell (bottom = from the content
+	// bottom, top = up to the content top, middle = centred) and
+	// RotatedLeft places the block of lines across it.  A Rotate90 cell does
+	// not size an automatic row: give the row a Height.
+	Rotate90 bool
+
+	// RotatedLeft is the distance from the left edge of the content area to
+	// the left edge of a Rotate90 block (its lines × the line height); it
+	// may be negative or reach past the cell.
+	RotatedLeft float64
 }
 
 // ─── Cell ──────────────────────────────────────────────────────────────────
@@ -946,6 +959,10 @@ func (t *Table) resolveStyle(cell Cell, rowBg *Color) CellStyle {
 	if cs.Overflow {
 		s.Overflow = true
 	}
+	if cs.Rotate90 {
+		s.Rotate90 = true
+		s.RotatedLeft = cs.RotatedLeft
+	}
 
 	return s
 }
@@ -1084,6 +1101,10 @@ func (t *Table) renderCellGroup(placed []placedCell, rowH []float64, colX []floa
 				if err := t.renderCellSpans(pc.cell.Spans, contentX, contentY, contentW, cellH, style); err != nil {
 					return err
 				}
+			} else if pc.cell.Text != "" && style.Rotate90 {
+				if err := t.renderCellRotated(pc.cell.Text, contentX, contentY, cellH, style); err != nil {
+					return err
+				}
 			} else if pc.cell.Text != "" {
 				if err := t.renderCellText(pc.cell.Text, contentX, contentY, contentW, cellH, style); err != nil {
 					return err
@@ -1197,6 +1218,66 @@ func (t *Table) underlineRun(run spanRun, x, endX, y, fs float64, style CellStyl
 		col = *style.TextColor
 	}
 	t.doc.DrawLine(x, y+fs, endX, y+fs, 0.5, col)
+}
+
+// rotatedLine is one line of a Rotate90 cell: its text and the start of its
+// baseline, which is also the point the line is turned around.
+type rotatedLine struct {
+	text string
+	x, y float64
+}
+
+// rotatedLines lays out a Rotate90 cell (see CellStyle.Rotate90): the lines
+// wrap at the content height; line i lies i line heights right of
+// RotatedLeft, its baseline the font's typographic ascent further, as a
+// reportlab Paragraph turned by 90°.  contentY is the top of the content
+// area.
+func (t *Table) rotatedLines(text string, contentX, contentY, cellH float64, style CellStyle) ([]rotatedLine, error) {
+	innerH := cellH - style.Padding.Top - style.Padding.Bottom
+	lines, err := t.cellLines(text, innerH, style)
+	if err != nil {
+		return nil, err
+	}
+	lh := t.doc.lineHeight()
+	ascent := t.doc.pdf.TypoAscender()
+	bottom := contentY + innerH
+	out := make([]rotatedLine, 0, len(lines))
+	for i, line := range lines {
+		lw, err := t.doc.measureWord(line)
+		if err != nil {
+			return nil, err
+		}
+		along := 0.0 // from the content bottom to the start of the line
+		switch style.VAlign {
+		case VAlignTop:
+			along = innerH - lw
+		case VAlignMiddle:
+			along = (innerH - lw) / 2
+		}
+		out = append(out, rotatedLine{text: line, x: contentX + style.RotatedLeft + ascent + float64(i)*lh, y: bottom - along})
+	}
+	return out, nil
+}
+
+// renderCellRotated draws a Rotate90 cell, line by line turned around the
+// start of its baseline.
+func (t *Table) renderCellRotated(text string, contentX, contentY, cellH float64, style CellStyle) error {
+	if t.doc.countingMode {
+		return nil
+	}
+	lines, err := t.rotatedLines(text, contentX, contentY, cellH, style)
+	if err != nil {
+		return err
+	}
+	for _, l := range lines {
+		t.doc.pdf.Rotate(90, l.x, l.y)
+		err := t.doc.WriteBaseline(l.text, l.x, l.y)
+		t.doc.pdf.RotateReset()
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // cellLines splits text into the lines a cell draws: explicit newlines first,

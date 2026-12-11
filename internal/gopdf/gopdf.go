@@ -1970,6 +1970,16 @@ func (gp *GoPdf) Rotate(angle, x, y float64) {
 	gp.getContent().appendRotate(angle, x, y)
 }
 
+// TypoAscender returns the typographic ascender (OS/2 sTypoAscender) of the
+// current font at the current size, in document units; 0 without a font.
+func (gp *GoPdf) TypoAscender() float64 {
+	f := gp.curr.FontISubset
+	if f == nil {
+		return 0
+	}
+	return pointsToUnits(gp.config, convertTypoUnit(float64(f.ttfp.TypoAscender()), f.ttfp.UnitsPerEm(), gp.curr.FontSize))
+}
+
 // RotateReset reset rotate
 func (gp *GoPdf) RotateReset() {
 	gp.getContent().appendRotateReset()
