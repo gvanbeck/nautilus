@@ -78,7 +78,8 @@ func (d *Document) FillCircle(cx, cy, r float64, color Color) {
 }
 
 // StrokeCircle draws the outline of a circle centered at (cx,cy) with the
-// given radius, line width, and stroke color.
+// given radius, line width, and stroke color, as four Bézier curves (as
+// ReportLab's canvas.circle).
 // No-op during the counting pass of Build.
 func (d *Document) StrokeCircle(cx, cy, r, lineWidth float64, color Color) {
 	if d.countingMode || r <= 0 {
@@ -87,7 +88,7 @@ func (d *Document) StrokeCircle(cx, cy, r, lineWidth float64, color Color) {
 	d.pdf.SetLineWidth(lineWidth)
 	d.pdf.SetStrokeColor(color.R, color.G, color.B)
 	d.pdf.SetLineType("")
-	d.pdf.Polygon(toGopdfPoints(circlePoints(cx, cy, r, 32)), "D")
+	d.pdf.Oval(cx-r, cy-r, cx+r, cy+r)
 }
 
 // circlePoints returns n points approximating a circle centered at (cx,cy).

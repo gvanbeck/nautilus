@@ -182,6 +182,18 @@ type Cell struct {
 	// Style overrides the table DefaultCellStyle for this cell.
 	// Zero-valued fields inherit from the default.
 	Style CellStyle
+
+	// Draw, when non-nil, draws its own content in the cell after the text
+	// (as a ReportLab Flowable in a table cell).  It takes no part in the
+	// row height.
+	Draw CellDrawer
+}
+
+// CellDrawer draws content of its own into a table cell: x, y is the top-left
+// corner of the cell, w and h its size, all in points; style is the cell's
+// resolved style (padding, alignment, font).
+type CellDrawer interface {
+	DrawCell(d *Document, x, y, w, h float64, style CellStyle) error
 }
 
 // ─── Row ───────────────────────────────────────────────────────────────────
@@ -1155,6 +1167,11 @@ func (t *Table) renderCellGroup(placed []placedCell, rowH []float64, colX []floa
 				if err := t.renderCellText(pc.cell.Text, pc.lines, contentX, contentY, contentW, cellH, style); err != nil {
 					return err
 				}
+			}
+		}
+		if pc.cell.Draw != nil {
+			if err := pc.cell.Draw.DrawCell(t.doc, colX[pc.col], cellY, pc.width, cellH, style); err != nil {
+				return err
 			}
 		}
 	}

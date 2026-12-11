@@ -2,6 +2,8 @@ package pdf
 
 import (
 	"bytes"
+	"compress/zlib"
+	"io"
 	"math"
 	"testing"
 )
@@ -165,6 +167,54 @@ func TestOverlay(t *testing.T) {
 	}
 	if err := tbl.Draw(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+type recordDrawer struct{ x, y, w, h float64 }
+
+func (r *recordDrawer) DrawCell(d *Document, x, y, w, h float64, _ CellStyle) error {
+	r.x, r.y, r.w, r.h = x, y, w, h
+	d.StrokeCircle(x+w/2, y+h/2, 5, 1, ColorBlack)
+	return nil
+}
+
+// Cell.Draw gets the cell's rectangle; StrokeCircle strokes a circle there.
+func TestCellDraw(t *testing.T) {
+	doc := spanDoc(t)
+	doc.AddPage()
+	tbl := doc.NewTable(TableConfig{X: 20, Y: 30, ColWidths: []float64{40, 25}, DefaultCellStyle: CellStyle{FontName: "regular", FontSize: 10}})
+	rd := &recordDrawer{}
+	tbl.AddRow(Row{Height: 18, Cells: []Cell{{Text: "a"}, {Draw: rd}}})
+	if err := tbl.Draw(); err != nil {
+		t.Fatal(err)
+	}
+	if rd.x != 60 || rd.y != 30 || rd.w != 25 || rd.h != 18 {
+		t.Errorf("DrawCell got (%v, %v) %vx%v, want (60, 30) 25x18", rd.x, rd.y, rd.w, rd.h)
+	}
+	var buf bytes.Buffer
+	if err := doc.Output(&buf); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(inflatedStreams(buf.Bytes()), []byte(" c\n")) {
+		t.Error("no curve in the PDF for the circle")
+	}
+}
+
+// inflatedStreams: the content of every Flate stream of a PDF, joined.
+func inflatedStreams(pdf []byte) []byte {
+	var out []byte
+	for rest := pdf; ; {
+		i := bytes.Index(rest, []byte("stream\n"))
+		if i < 0 {
+			return out
+		}
+		rest = rest[i+len("stream\n"):]
+		r, err := zlib.NewReader(bytes.NewReader(rest))
+		if err != nil {
+			continue
+		}
+		b, _ := io.ReadAll(r)
+		out = append(out, b...)
 	}
 }
 
