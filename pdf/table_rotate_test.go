@@ -170,6 +170,25 @@ func TestOverlay(t *testing.T) {
 	}
 }
 
+// NoWrap + Overflow text is drawn even in a column without content width,
+// past the cell edge, as a ReportLab Paragraph of non-breaking spaces.
+func TestDraw_overflowWithoutContentWidth(t *testing.T) {
+	doc := spanDoc(t)
+	doc.AddPage()
+	tbl := doc.NewTable(TableConfig{X: 20, Y: 20, ColWidths: []float64{0, 40}, DefaultCellStyle: CellStyle{FontName: "regular", FontSize: 10}})
+	tbl.AddRow(Row{Height: 14, Cells: []Cell{{Text: "Handtekening Directeur", Style: CellStyle{NoWrap: true, Overflow: true}}, {}}})
+	if err := tbl.Draw(); err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if err := doc.Output(&buf); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(inflatedStreams(buf.Bytes()), []byte(" Tf ")) {
+		t.Error("the overflowing text of a zero-width column was not drawn")
+	}
+}
+
 type recordDrawer struct{ x, y, w, h float64 }
 
 func (r *recordDrawer) DrawCell(d *Document, x, y, w, h float64, _ CellStyle) error {

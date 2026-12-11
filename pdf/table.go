@@ -1168,6 +1168,13 @@ func (t *Table) renderCellGroup(placed []placedCell, rowH []float64, colX []floa
 					return err
 				}
 			}
+		} else if pc.cell.Text != "" && pc.cell.Spans == nil && style.NoWrap && style.Overflow {
+			// Overflowing lines are drawn whole even without content width,
+			// past the cell edge (a ReportLab Paragraph of non-breaking
+			// spaces in an auto-width table).
+			if err := t.renderCellText(pc.cell.Text, pc.lines, contentX, contentY, contentW, cellH, style); err != nil {
+				return err
+			}
 		}
 		if pc.cell.Draw != nil {
 			if err := pc.cell.Draw.DrawCell(t.doc, colX[pc.col], cellY, pc.width, cellH, style); err != nil {
