@@ -74,6 +74,34 @@ func TestWrapLine_NoBreakSpace(t *testing.T) {
 	}
 }
 
+// A soft hyphen (U+00AD) is not drawn and takes no width; it is a break point,
+// as in reportlab: a word that does not fit is split at its longest prefix
+// that still fits with a hyphen, and the rest starts the next line.
+func TestWrapLine_SoftHyphen(t *testing.T) {
+	doc := splitDoc(t)
+	text := "een duidelijkere cijfer\u00advorming."
+	full, _ := doc.MeasureText("een duidelijkere cijfervorming.")
+	lines, err := doc.WrapLine(text, full+1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(lines) != 1 || lines[0] != "een duidelijkere cijfervorming." {
+		t.Errorf("wide: %q, want the word whole without the soft hyphen", lines)
+	}
+	part, _ := doc.MeasureText("een duidelijkere cijfer-")
+	lines, err = doc.WrapLine(text, part+1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(lines) != 2 || lines[0] != "een duidelijkere cijfer-" || lines[1] != "vorming." {
+		t.Errorf("narrow: %q, want \u2026cijfer- | vorming.", lines)
+	}
+	spans, err := doc.WrapSpans([]RichSpan{{Text: text}}, full+1, 10, "regular")
+	if err != nil || len(spans) != 1 || lineText(spans[0]) != "een duidelijkere cijfervorming." {
+		t.Errorf("spans: %+v %v, want the soft hyphen dropped", spans, err)
+	}
+}
+
 // Spans split a long word by character too, each piece keeping the font of
 // its characters.
 func TestWrapSpans_SplitLongWords(t *testing.T) {

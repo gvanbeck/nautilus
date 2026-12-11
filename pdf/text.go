@@ -160,7 +160,8 @@ func (d *Document) wrapLine(text string, maxWidth float64) ([]string, error) {
 		}
 	}
 
-	for _, word := range words {
+	for i := 0; i < len(words); i++ {
+		word := strings.ReplaceAll(words[i], softHyphen, "")
 		wordWidth, err := d.measureWord(word)
 		if err != nil {
 			return nil, err
@@ -170,6 +171,25 @@ func (d *Document) wrapLine(text string, maxWidth float64) ([]string, error) {
 			newWidth = currentWidth + spaceWidth + wordWidth
 		}
 		limit := maxWidth + d.spaceShrinkage*spaceWidth*float64(len(currentWords))
+		// A soft hyphen is a break point (reportlab __shysplit__): the
+		// longest prefix that still fits with a hyphen ends this line, the
+		// rest starts the next one.
+		if newWidth > limit && strings.Contains(words[i], softHyphen) {
+			base := 0.0
+			if len(currentWords) > 0 {
+				base = currentWidth + spaceWidth
+			}
+			left, rest, ok, err := d.softHyphenSplit(words[i], base, limit)
+			if err != nil {
+				return nil, err
+			}
+			if ok {
+				currentWords = append(currentWords, left+"-")
+				flush()
+				words = append(words[:i+1], append([]string{rest}, words[i+1:]...)...)
+				continue
+			}
+		}
 		if d.splitLongWords && newWidth > limit && wordWidth > maxWidth {
 			// The first piece fills the rest of this line, which then ends;
 			// the other pieces follow as ordinary words.
@@ -202,6 +222,32 @@ func (d *Document) wrapLine(text string, maxWidth float64) ([]string, error) {
 	}
 
 	return lines, nil
+}
+
+// softHyphen (U+00AD) is not drawn and takes no width; a line may break there,
+// with a hyphen.
+const softHyphen = "\u00ad"
+
+// softHyphenSplit finds the longest part of word up to a soft hyphen that,
+// with a hyphen, fits after base within limit; rest is what follows that soft
+// hyphen (with its own soft hyphens).  ok is false when no part fits.
+func (d *Document) softHyphenSplit(word string, base, limit float64) (left, rest string, ok bool, err error) {
+	hyw, err := d.measureWord("-")
+	if err != nil {
+		return "", "", false, err
+	}
+	parts := strings.Split(word, softHyphen)
+	for n := len(parts) - 1; n >= 1; n-- {
+		left = strings.Join(parts[:n], "")
+		w, err := d.measureWord(left)
+		if err != nil {
+			return "", "", false, err
+		}
+		if base+w+hyw-1e-8 <= limit {
+			return left, strings.Join(parts[n:], softHyphen), true, nil
+		}
+	}
+	return "", "", false, nil
 }
 
 // splitWord cuts word by character as reportlab's _splitWord: a piece ends

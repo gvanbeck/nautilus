@@ -1378,6 +1378,9 @@ func (t *Table) renderCellRotated(text string, contentX, contentY, cellH float64
 func (t *Table) cellLines(text string, contentW float64, style CellStyle) ([]string, error) {
 	var lines []string
 	for _, para := range strings.Split(text, "\n") {
+		if style.NoWrap {
+			para = strings.ReplaceAll(para, softHyphen, "")
+		}
 		switch {
 		case style.NoWrap && style.Overflow:
 			lines = append(lines, para)
@@ -1626,6 +1629,8 @@ func (d *Document) wrapSpans(spans []RichSpan, contentW, defSize float64, defFon
 				sf := f
 				sf.text = ""
 				space = &sf
+			case r == '\u00ad':
+				// A soft hyphen is not drawn (and here not a break point).
 			default:
 				b.WriteRune(r)
 			}
