@@ -95,7 +95,7 @@ type bytesImage struct {
 	data []byte
 }
 
-// ImageByBytes draws the PNG or JPEG data b as ImageByHolder does with
+// ImageByBytes draws the PNG, JPEG or GIF data b as ImageByHolder does with
 // ImageHolderByBytes(b). Data drawn before is recognised by comparing it with
 // the document's copy, much cheaper than hashing and copying it again on
 // every draw (a logo on every page, an image in every table cell); b may

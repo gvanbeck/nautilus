@@ -22,6 +22,7 @@ type ImageObj struct {
 	IsMask        bool
 	SplittedMask  bool
 	rawImgReader  *bytes.Reader
+	raw           []byte // what rawImgReader reads
 	imginfo       imgInfo
 	pdfProtection *PDFProtection
 	// pending, for an image read on another goroutine (a GIF, see
@@ -155,7 +156,8 @@ func (i *ImageObj) SetImage(r io.Reader) error {
 	// A holder of this package has the data in memory already: using it
 	// saves a copy of every image. Nothing writes to it afterwards.
 	if ib, ok := r.(*imageBuff); ok {
-		i.rawImgReader = bytes.NewReader(ib.Bytes())
+		i.raw = ib.Bytes()
+		i.rawImgReader = bytes.NewReader(i.raw)
 		return nil
 	}
 
@@ -163,6 +165,7 @@ func (i *ImageObj) SetImage(r io.Reader) error {
 	if err != nil {
 		return err
 	}
+	i.raw = data
 	i.rawImgReader = bytes.NewReader(data)
 
 	return nil
@@ -229,7 +232,7 @@ func (i *ImageObj) parseAsync(async bool) error {
 		i.rawImgReader.Seek(0, 0)
 		if _, format, err := image.DecodeConfig(i.rawImgReader); err == nil && format == "gif" {
 			i.imginfo = imgInfo{formatName: format, colspace: "Indexed"}
-			i.pending = startImageParse(i.rawImgReader)
+			i.pending = startImageParse(i.raw)
 			return nil
 		}
 	}
@@ -274,12 +277,10 @@ type imageParse struct {
 
 var errGifNotIndexed = errors.New("gif: not converted to an indexed image without alpha")
 
-// startImageParse reads the GIF in raw on another goroutine. raw is not read
-// by anything else.
-func startImageParse(raw *bytes.Reader) *imageParse {
+// startImageParse reads the GIF data on another goroutine, with a reader of
+// its own; nothing changes data.
+func startImageParse(data []byte) *imageParse {
 	p := &imageParse{done: make(chan struct{})}
-	data := make([]byte, raw.Size())
-	raw.ReadAt(data, 0) //nolint:errcheck // a bytes.Reader holds all of it
 	go func() {
 		imageSlots <- struct{}{}
 		defer func() { <-imageSlots }()
