@@ -698,6 +698,7 @@ func (t *Table) resolveGrid() ([]placedCell, error) {
 	placed := make([]placedCell, 0, n)
 
 	for rowIdx, row := range t.rows {
+		rowStart := len(placed)
 		col := 0
 		for _, cell := range row.Cells {
 			// Advance past positions occupied by rowspan cells from above.
@@ -756,13 +757,21 @@ func (t *Table) resolveGrid() ([]placedCell, error) {
 			for dc := 0; dc < cs; dc++ {
 				w += t.cfg.ColWidths[ov.Col+dc]
 			}
-			placed = append(placed, placedCell{
+			// In column order among the row's cells, after the cell it
+			// covers (ReportLab draws its cells by column).
+			i := len(placed)
+			for i > rowStart && placed[i-1].col > ov.Col {
+				i--
+			}
+			placed = append(placed, placedCell{})
+			copy(placed[i+1:], placed[i:])
+			placed[i] = placedCell{
 				row: rowIdx, col: ov.Col,
 				rowSpan: rs, colSpan: cs,
 				cell:    ov.Cell,
 				width:   w,
 				overlay: true,
-			})
+			}
 		}
 	}
 

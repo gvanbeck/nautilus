@@ -168,6 +168,23 @@ func TestOverlay(t *testing.T) {
 	if err := tbl.Draw(); err != nil {
 		t.Fatal(err)
 	}
+	// Cells and overlays are drawn in column order, as ReportLab draws its
+	// cells: the overlay comes after the cell it covers, before later ones.
+	tbl = doc.NewTable(TableConfig{ColWidths: []float64{40, 40, 40}, DefaultCellStyle: CellStyle{FontName: "regular", FontSize: 10}})
+	tbl.AddRow(Row{
+		Cells:    []Cell{{Text: "DW", ColSpan: 2}, {Text: "TO"}},
+		Overlays: []Overlay{{Col: 1, Cell: Cell{Text: "DW"}}},
+	})
+	if prep, err = tbl.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+	var cols []int
+	for _, pc := range prep.placed {
+		cols = append(cols, pc.col)
+	}
+	if len(cols) != 3 || cols[0] != 0 || cols[1] != 1 || cols[2] != 2 {
+		t.Errorf("draw order by column = %v, want [0 1 2]", cols)
+	}
 }
 
 // NoWrap + Overflow text is drawn even in a column without content width,
