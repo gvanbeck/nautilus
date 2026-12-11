@@ -1244,19 +1244,30 @@ func (t *Table) renderCellText(text string, lines []string, contentX, contentY, 
 	// ── Render each line with horizontal alignment ────────────────────────
 	for _, line := range lines {
 		lineX := contentX // HAlignLeft / HAlignDefault
-		switch style.HAlign {
-		case HAlignCenter, HAlignRight:
-			w, err := t.doc.measureWord(line)
-			if err != nil {
+		// A wrapped line wider than the cell shrinks its spaces and starts
+		// at the left edge, whatever the alignment (LineShrink); a NoWrap
+		// line keeps its own width.
+		w, ws := 0.0, 0.0
+		if !style.NoWrap {
+			var err error
+			if w, ws, err = t.doc.LineShrink(line, contentW); err != nil {
 				return fmt.Errorf("pdf: table cell measure line: %w", err)
 			}
-			if style.HAlign == HAlignCenter {
+		} else if style.HAlign == HAlignCenter || style.HAlign == HAlignRight {
+			var err error
+			if w, err = t.doc.measureWord(line); err != nil {
+				return fmt.Errorf("pdf: table cell measure line: %w", err)
+			}
+		}
+		if ws == 0 {
+			switch style.HAlign {
+			case HAlignCenter:
 				lineX = contentX + (contentW-w)/2
-			} else {
+			case HAlignRight:
 				lineX = contentX + contentW - w
 			}
 		}
-		if _, err := t.doc.WriteLine(line, lineX, startY); err != nil {
+		if _, err := t.doc.WriteLineSpaced(line, lineX, startY, ws); err != nil {
 			return err
 		}
 		if style.Underline && line != "" {

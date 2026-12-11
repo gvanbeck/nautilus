@@ -138,16 +138,22 @@ func (p *Paragraph) Draw(doc *pdf.Document, x, y float64) error {
 		lineY := y + float64(i)*leading
 		lineX := contentX
 
-		switch p.Style.Alignment {
-		case AlignCenter:
-			lw, _ := doc.MeasureText(line)
-			lineX = contentX + (contentW-lw)/2
-		case AlignRight:
-			lw, _ := doc.MeasureText(line)
-			lineX = contentX + contentW - lw
+		// A line wider than contentW shrinks its spaces from the left edge
+		// (pdf.Document.LineShrink).
+		lw, ws, err := doc.LineShrink(line, contentW)
+		if err != nil {
+			return err
+		}
+		if ws == 0 {
+			switch p.Style.Alignment {
+			case AlignCenter:
+				lineX = contentX + (contentW-lw)/2
+			case AlignRight:
+				lineX = contentX + contentW - lw
+			}
 		}
 
-		if _, err := doc.WriteLine(line, lineX, lineY); err != nil {
+		if _, err := doc.WriteLineSpaced(line, lineX, lineY, ws); err != nil {
 			return err
 		}
 	}

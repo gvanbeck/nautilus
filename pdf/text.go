@@ -39,6 +39,48 @@ func (d *Document) WriteLine(text string, x, y float64) (float64, error) {
 	return currentX, nil
 }
 
+// LineShrink returns the natural width lw of a wrapped line and ws, by how
+// much each of its spaces shrinks when the line is wider than width: as
+// reportlab draws a line with negative extra space (_leftDrawParaLine:
+// setWordSpace(extraspace / nSpaces), a no-break space counted as a space).
+// ws is 0 when the line fits or has no space. Such a line comes from
+// SpaceShrinkage, or from SplitLongWords when no character of the long word
+// fits after the line's last space.
+func (d *Document) LineShrink(line string, width float64) (lw, ws float64, err error) {
+	lw, err = d.measureWord(line)
+	if err != nil {
+		return 0, 0, err
+	}
+	n := strings.Count(line, " ") + strings.Count(line, "\u00a0")
+	if width-lw > -1e-8 || n == 0 {
+		return lw, 0, nil
+	}
+	return lw, (width - lw) / float64(n), nil
+}
+
+// WriteLineSpaced draws line from x as WriteLine, with ws added after every
+// space and no-break space (a negative ws shrinks them, see LineShrink).
+// Returns the X coordinate after the line.
+func (d *Document) WriteLineSpaced(line string, x, y, ws float64) (float64, error) {
+	if ws == 0 {
+		return d.WriteLine(line, x, y)
+	}
+	start := 0
+	for i, r := range line {
+		if r != ' ' && r != '\u00a0' {
+			continue
+		}
+		end := i + len(string(r))
+		var err error
+		if x, err = d.WriteLine(line[start:end], x, y); err != nil {
+			return x, err
+		}
+		x += ws
+		start = end
+	}
+	return d.WriteLine(line[start:], x, y)
+}
+
 // WriteBaseline draws text with its baseline at y, as reportlab's drawString
 // does; WriteLine takes the top of the line instead. Emoji are not resolved.
 func (d *Document) WriteBaseline(text string, x, y float64) error {
@@ -245,7 +287,10 @@ func (d *Document) wrapLine(text string, maxWidth float64) ([]string, error) {
 			if err != nil {
 				return nil, err
 			}
-			if pieces[0] != "" {
+			// An empty first piece stays as a word, as in reportlab: the line
+			// then ends with its space and may be wider than maxWidth
+			// (LineShrink).
+			if pieces[0] != "" || len(currentWords) > 0 {
 				currentWords = append(currentWords, pieces[0])
 			}
 			flush()
