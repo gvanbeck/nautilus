@@ -8,7 +8,7 @@ import (
 
 // newTestDoc creates a Document with the system font registered as "regular"
 // and "bold". The test is skipped when no font is found.
-func newTestTableDoc(t *testing.T) *Document {
+func newTestTableDoc(t testing.TB) *Document {
 	t.Helper()
 	doc, err := New(Config{
 		PageSize:         PageSizeA4,

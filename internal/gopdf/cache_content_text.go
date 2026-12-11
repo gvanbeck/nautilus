@@ -304,48 +304,9 @@ func (c *cacheContentText) createContent() (float64, float64, error) {
 }
 
 func createContent(f *SubsetFontObj, text string, fontSize float64, charSpacing float64, rectangle *Rect) (float64, float64, float64, error) {
-
-	unitsPerEm := int(f.ttfp.UnitsPerEm())
-	var leftRune rune
-	var leftRuneIndex uint
-	// DEVIATION FROM UPSTREAM: float64 instead of int. Reportlab sums the
-	// per-glyph widths as floats from left to right (rl_accel.py:106); an int
-	// accumulator truncated every width.
-	sumWidth := float64(0)
-	//fmt.Printf("unitsPerEm = %d", unitsPerEm)
-	for i, r := range text {
-
-		glyphindex, err := f.CharIndex(r)
-		if err == ErrCharNotFound {
-			// DEVIATION FROM UPSTREAM: upstream skipped the character
-			// (width 0). Reportlab counts defaultWidth for every character
-			// outside the cmap. See SubsetFontObj.DefaultWidth.
-			sumWidth += f.DefaultWidth()
-			leftRune = r
-			leftRuneIndex = 0
-			continue
-		} else if err != nil {
-			return 0, 0, 0, err
-		}
-
-		pairvalPdfUnit := 0
-		if i > 0 && f.ttfFontOption.UseKerning { //kerning
-			pairval := kern(f, leftRune, r, leftRuneIndex, glyphindex)
-			pairvalPdfUnit = convertTTFUnit2PDFUnit(int(pairval), unitsPerEm)
-		}
-
-		width, err := f.CharWidth(r)
-		if err != nil {
-			return 0, 0, 0, err
-		}
-
-		unitsPerPt := float64(unitsPerEm) / fontSize
-		spaceWidthInPt := unitsPerPt * charSpacing
-		spaceWidthPdfUnit := convertTTFUnit2PDFUnit(int(spaceWidthInPt), unitsPerEm)
-
-		sumWidth += width + float64(pairvalPdfUnit) + float64(spaceWidthPdfUnit)
-		leftRune = r
-		leftRuneIndex = glyphindex
+	sumWidth, err := sumGlyphWidths(f, text, fontSize, charSpacing, nil)
+	if err != nil {
+		return 0, 0, 0, err
 	}
 
 	cellWidthPdfUnit := float64(0)
@@ -363,6 +324,60 @@ func createContent(f *SubsetFontObj, text string, fontSize float64, charSpacing 
 	}
 	textWidthPdfUnit := 0.001 * fontSize * sumWidth
 	return cellWidthPdfUnit, cellHeightPdfUnit, textWidthPdfUnit, nil
+}
+
+// sumGlyphWidths sums the widths of the glyphs of text from left to right, in
+// 1/1000 em, with kerning and character spacing, and calls each (when not
+// nil) with the sum after every rune: the sum after k runes is the one
+// createContent finds for the first k runes.
+func sumGlyphWidths(f *SubsetFontObj, text string, fontSize float64, charSpacing float64, each func(sum float64)) (float64, error) {
+	unitsPerEm := int(f.ttfp.UnitsPerEm())
+	var leftRune rune
+	var leftRuneIndex uint
+	// DEVIATION FROM UPSTREAM: float64 instead of int. Reportlab sums the
+	// per-glyph widths as floats from left to right (rl_accel.py:106); an int
+	// accumulator truncated every width.
+	sumWidth := float64(0)
+	// The character spacing adds the same width to every glyph.
+	unitsPerPt := float64(unitsPerEm) / fontSize
+	spaceWidthInPt := unitsPerPt * charSpacing
+	spaceWidthPdfUnit := convertTTFUnit2PDFUnit(int(spaceWidthInPt), unitsPerEm)
+	//fmt.Printf("unitsPerEm = %d", unitsPerEm)
+	for i, r := range text {
+
+		glyphindex, err := f.CharIndex(r)
+		if err == ErrCharNotFound {
+			// DEVIATION FROM UPSTREAM: upstream skipped the character
+			// (width 0). Reportlab counts defaultWidth for every character
+			// outside the cmap. See SubsetFontObj.DefaultWidth.
+			sumWidth += f.DefaultWidth()
+			leftRune = r
+			leftRuneIndex = 0
+			if each != nil {
+				each(sumWidth)
+			}
+			continue
+		} else if err != nil {
+			return 0, err
+		}
+
+		pairvalPdfUnit := 0
+		if i > 0 && f.ttfFontOption.UseKerning { //kerning
+			pairval := kern(f, leftRune, r, leftRuneIndex, glyphindex)
+			pairvalPdfUnit = convertTTFUnit2PDFUnit(int(pairval), unitsPerEm)
+		}
+
+		// CharWidth(r) without looking r up a second time.
+		width := f.GlyphIndexToPdfWidth(glyphindex)
+
+		sumWidth += width + float64(pairvalPdfUnit) + float64(spaceWidthPdfUnit)
+		leftRune = r
+		leftRuneIndex = glyphindex
+		if each != nil {
+			each(sumWidth)
+		}
+	}
+	return sumWidth, nil
 }
 
 func kern(f *SubsetFontObj, leftRune rune, rightRune rune, leftIndex uint, rightIndex uint) int16 {

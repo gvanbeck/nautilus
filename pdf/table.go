@@ -9,6 +9,8 @@ import (
 	"math"
 	"sort"
 	"strings"
+
+	"github.com/gvanbeck/nautilus/pdf/emoji"
 )
 
 // ─── Alignment ─────────────────────────────────────────────────────────────
@@ -1402,6 +1404,14 @@ func (t *Table) cellLines(text string, contentW float64, style CellStyle) ([]str
 // truncateLine shortens line rune by rune until it fits maxW (NoWrap).
 func (t *Table) truncateLine(line string, maxW float64) string {
 	r := []rune(line)
+	// Without emoji every prefix is one text segment, so its width is a
+	// running sum of one measurement, instead of measuring the line again
+	// for every rune taken off (quadratic in its length).
+	if !emoji.MayContainEmoji(line) {
+		if n, err := t.doc.pdf.FitTextRunes(line, maxW); err == nil {
+			return string(r[:n])
+		}
+	}
 	for len(r) > 0 {
 		if w, err := t.doc.measureWord(string(r)); err == nil && w <= maxW {
 			break

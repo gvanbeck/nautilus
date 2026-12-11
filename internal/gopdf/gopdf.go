@@ -1994,6 +1994,30 @@ func (gp *GoPdf) MeasureTextWidth(text string) (float64, error) {
 	return pointsToUnits(&gp.config, textWidthPdfUnit), nil
 }
 
+// FitTextRunes returns how many runes from the start of text make the
+// longest prefix that MeasureTextWidth finds no wider than maxWidth, trying
+// the whole text first and one rune less each time; 0 when no rune fits. The
+// text is measured once: the width of a prefix is the running sum of the
+// glyph widths up to it.
+func (gp *GoPdf) FitTextRunes(text string, maxWidth float64) (int, error) {
+	text, err := gp.curr.FontISubset.AddChars(text)
+	if err != nil {
+		return 0, err
+	}
+	var sums []float64
+	if _, err := sumGlyphWidths(gp.curr.FontISubset, text, gp.curr.FontSize, gp.curr.CharSpacing, func(sum float64) {
+		sums = append(sums, sum)
+	}); err != nil {
+		return 0, err
+	}
+	for n := len(sums); n > 0; n-- {
+		if pointsToUnits(&gp.config, 0.001*gp.curr.FontSize*sums[n-1]) <= maxWidth {
+			return n, nil
+		}
+	}
+	return 0, nil
+}
+
 // MeasureCellHeightByText : measure Height of cell by text (use current font)
 func (gp *GoPdf) MeasureCellHeightByText(text string) (float64, error) {
 
