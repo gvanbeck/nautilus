@@ -43,3 +43,21 @@ func TestParagraphSpans(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// NoOrphans (ReportLab's allowOrphans=0): a paragraph is not split when only
+// its first line would fit; with two lines it is.
+func TestParagraphNoOrphans(t *testing.T) {
+	doc := newDoc(t)
+	text := strings.Repeat("een twee drie vier vijf zes zeven acht negen tien ", 6)
+	for _, tc := range []struct {
+		noOrphans bool
+		avail     float64
+		want      int
+	}{{true, 12, 0}, {true, 24, 2}, {false, 12, 2}} {
+		p := &Paragraph{Text: text, Style: ParagraphStyle{FontName: "regular", FontSize: 10, Leading: 12, NoOrphans: tc.noOrphans}}
+		p.Wrap(doc, 120, 1000)
+		if got := len(p.Split(doc, 120, tc.avail)); got != tc.want {
+			t.Errorf("NoOrphans %v, %v pt: %d parts, want %d", tc.noOrphans, tc.avail, got, tc.want)
+		}
+	}
+}

@@ -43,6 +43,11 @@ type ParagraphStyle struct {
 	// the immediately following flowable.
 	KeepWithNextPara bool
 
+	// NoOrphans keeps the paragraph whole when only its first line would fit
+	// at the bottom of a frame (ReportLab's default allowOrphans=0): it moves
+	// to the next frame instead of leaving one line behind.
+	NoOrphans bool
+
 	// LeftIndent and RightIndent reduce the usable text width from each side.
 	LeftIndent  float64
 	RightIndent float64
@@ -157,8 +162,8 @@ func (p *Paragraph) Split(doc *pdf.Document, availWidth, availHeight float64) []
 	leading := p.leading(doc)
 	fitLines := int(availHeight / leading)
 
-	if fitLines <= 0 {
-		return nil // nothing fits; engine will move us to the next frame
+	if fitLines <= 0 || (p.Style.NoOrphans && fitLines <= 1) {
+		return nil // nothing (or only an orphan) fits; the next frame takes it
 	}
 	if n := len(p.lines); fitLines >= n && (p.Spans == nil || fitLines >= len(p.spanLines)) {
 		return []Flowable{p} // everything fits (defensive)
