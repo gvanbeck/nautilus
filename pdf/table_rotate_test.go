@@ -62,3 +62,18 @@ func TestDraw_rotate90(t *testing.T) {
 		t.Fatalf("Draw: %v", err)
 	}
 }
+
+// TableConfig.LineHeight replaces the document's line height for the table's
+// cell text: an automatic row of two lines is two of them high.
+func TestTableLineHeight(t *testing.T) {
+	doc := spanDoc(t)
+	tbl := doc.NewTable(TableConfig{ColWidths: []float64{200}, LineHeight: 20, DefaultCellStyle: CellStyle{FontName: "regular", FontSize: 10}})
+	tbl.AddRow(Row{Cells: []Cell{{Text: "een\ntwee"}}})
+	prep, err := tbl.Prepare()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h := prep.rowH[0]; math.Abs(h-40) > 1e-9 {
+		t.Errorf("row height = %v, want 2 × 20", h)
+	}
+}

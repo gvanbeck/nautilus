@@ -229,6 +229,11 @@ type TableConfig struct {
 	// repeating them on every cell.
 	DefaultCellStyle CellStyle
 
+	// LineHeight, when > 0, is the distance between two lines of cell text
+	// in this table, in points, instead of the document's line height
+	// (font size × LineHeightFactor).
+	LineHeight float64
+
 	// PageBottom is the lowest Y coordinate content may occupy before the
 	// table flows to the next page.  Typically doc.PageHeight() - bottomMargin.
 	// Defaults to doc.PageHeight() - 60 when 0.
@@ -562,7 +567,7 @@ func (p *PreparedTable) SplitRow(g int, availH float64) (head, tail *Table, ok b
 		if fn != "" {
 			p.t.doc.SetFont(fn, fs) //nolint:errcheck
 		}
-		lh := p.t.doc.lineHeight()
+		lh := p.t.lineHeight()
 		pad := st.Padding.Top + st.Padding.Bottom
 		hc, tc := pc.cell, pc.cell
 		hc.RowSpan, tc.RowSpan = 1, 1
@@ -794,7 +799,7 @@ func (t *Table) resolveRowHeights(placed []placedCell) ([]float64, error) {
 		for i := range heights {
 			if heights[i] == 0 {
 				style := t.resolveStyle(Cell{}, t.rows[i].Background)
-				lh := t.doc.lineHeight()
+				lh := t.lineHeight()
 				heights[i] = lh + style.Padding.Top + style.Padding.Bottom
 			}
 		}
@@ -843,7 +848,7 @@ func (t *Table) resolveRowHeights(placed []placedCell) ([]float64, error) {
 	}
 
 	// Guarantee a sensible minimum for every auto-height row.
-	minH := t.doc.lineHeight() + 4
+	minH := t.lineHeight() + 4
 	for i := range heights {
 		if t.rows[i].Height > 0 {
 			continue // fixed — do not alter
@@ -866,24 +871,24 @@ func (t *Table) measureCellHeight(pc placedCell) float64 {
 	// Rich-span content: wrap spans and count lines.
 	if pc.cell.Spans != nil {
 		if contentW <= 0 {
-			return t.doc.lineHeight() + vPad
+			return t.lineHeight() + vPad
 		}
 		if fn != "" && fs > 0 {
 			t.doc.SetFont(fn, fs) //nolint:errcheck
 		}
 		lines, err := t.doc.wrapSpans(pc.cell.Spans, contentW, fs, fn)
 		if err != nil || len(lines) == 0 {
-			return t.doc.lineHeight() + vPad
+			return t.lineHeight() + vPad
 		}
 		// Restore font so lineHeight() uses the right size.
 		if fn != "" && fs > 0 {
 			t.doc.SetFont(fn, fs) //nolint:errcheck
 		}
-		return float64(len(lines))*t.doc.lineHeight() + vPad
+		return float64(len(lines))*t.lineHeight() + vPad
 	}
 
 	if pc.cell.Text == "" || contentW <= 0 {
-		return t.doc.lineHeight() + vPad
+		return t.lineHeight() + vPad
 	}
 
 	// Temporarily set the cell font so MeasureTextWidth has valid metrics.
@@ -892,14 +897,14 @@ func (t *Table) measureCellHeight(pc placedCell) float64 {
 	}
 
 	if style.NoWrap {
-		return float64(strings.Count(pc.cell.Text, "\n")+1)*t.doc.lineHeight() + vPad
+		return float64(strings.Count(pc.cell.Text, "\n")+1)*t.lineHeight() + vPad
 	}
 
 	n, err := t.doc.measureLines(pc.cell.Text, contentW)
 	if err != nil || n == 0 {
 		n = strings.Count(pc.cell.Text, "\n") + 1
 	}
-	return float64(n)*t.doc.lineHeight() + vPad
+	return float64(n)*t.lineHeight() + vPad
 }
 
 // resolveStyle merges the cell's own CellStyle with the table DefaultCellStyle.
@@ -1140,7 +1145,7 @@ func (t *Table) renderCellText(text string, contentX, contentY, contentW, cellH 
 		return nil
 	}
 
-	lh := t.doc.lineHeight()
+	lh := t.lineHeight()
 	totalH := float64(len(lines)) * lh
 
 	// ── Vertical start position ───────────────────────────────────────────
@@ -1220,6 +1225,15 @@ func (t *Table) underlineRun(run spanRun, x, endX, y, fs float64, style CellStyl
 	t.doc.DrawLine(x, y+fs, endX, y+fs, 0.5, col)
 }
 
+// lineHeight is the distance between two lines of cell text: the table's
+// LineHeight, or the document's line height at the active font size.
+func (t *Table) lineHeight() float64 {
+	if t.cfg.LineHeight > 0 {
+		return t.cfg.LineHeight
+	}
+	return t.doc.lineHeight()
+}
+
 // rotatedLine is one line of a Rotate90 cell: its text and the start of its
 // baseline, which is also the point the line is turned around.
 type rotatedLine struct {
@@ -1238,7 +1252,7 @@ func (t *Table) rotatedLines(text string, contentX, contentY, cellH float64, sty
 	if err != nil {
 		return nil, err
 	}
-	lh := t.doc.lineHeight()
+	lh := t.lineHeight()
 	ascent := t.doc.pdf.TypoAscender()
 	bottom := contentY + innerH
 	out := make([]rotatedLine, 0, len(lines))
@@ -1628,7 +1642,7 @@ func (t *Table) renderCellSpans(spans []RichSpan, contentX, contentY, contentW, 
 		t.doc.SetFont(defFont, defSize) //nolint:errcheck
 	}
 
-	lh := t.doc.lineHeight()
+	lh := t.lineHeight()
 	totalH := float64(len(lines)) * lh
 
 	// ── Vertical start position ──────────────────────────────────────────
