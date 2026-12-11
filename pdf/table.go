@@ -658,6 +658,11 @@ type placedCell struct {
 	width    float64   // sum of column widths for colSpan columns
 	style    CellStyle // resolved style (computed once, reused across passes)
 	overlay  bool      // from Row.Overlays: no part in the row heights
+	// lines are cell.Text wrapped to the content width by measureCellHeight,
+	// kept for renderCellText so the text is wrapped once. Only set when the
+	// style names the font and its size: otherwise both depend on the font
+	// active at the time, which can differ between measuring and drawing.
+	lines []string
 }
 
 // Overlay is a cell drawn on top of a row from column Col (0-based), over
@@ -861,7 +866,8 @@ func (t *Table) resolveRowHeights(placed []placedCell) ([]float64, error) {
 	// Pass 1: cells with rowSpan == 1 drive individual row heights.
 	// Fixed-height rows (Row.Height > 0) are left unchanged; only auto rows
 	// are sized by their content.
-	for _, pc := range placed {
+	for i := range placed {
+		pc := &placed[i]
 		if pc.rowSpan != 1 || pc.overlay {
 			continue
 		}
@@ -876,7 +882,8 @@ func (t *Table) resolveRowHeights(placed []placedCell) ([]float64, error) {
 
 	// Pass 2: cells with rowSpan > 1 may require extra height distributed
 	// over the last of the spanned rows — only when all spanned rows are auto.
-	for _, pc := range placed {
+	for i := range placed {
+		pc := &placed[i]
 		if pc.rowSpan <= 1 || pc.overlay {
 			continue
 		}
@@ -914,7 +921,7 @@ func (t *Table) resolveRowHeights(placed []placedCell) ([]float64, error) {
 }
 
 // measureCellHeight returns the required outer height (including padding) for pc.
-func (t *Table) measureCellHeight(pc placedCell) float64 {
+func (t *Table) measureCellHeight(pc *placedCell) float64 {
 	style := t.resolveStyle(pc.cell, t.rows[pc.row].Background)
 	contentW := pc.width - style.Padding.Left - style.Padding.Right
 	vPad := style.Padding.Top + style.Padding.Bottom
@@ -952,9 +959,13 @@ func (t *Table) measureCellHeight(pc placedCell) float64 {
 		return float64(strings.Count(pc.cell.Text, "\n")+1)*t.lineHeight() + vPad
 	}
 
-	n, err := t.doc.measureLines(pc.cell.Text, contentW)
+	// The lines renderCellText draws, which measureLines counted.
+	lines, err := t.cellLines(pc.cell.Text, contentW, style)
+	n := len(lines)
 	if err != nil || n == 0 {
 		n = strings.Count(pc.cell.Text, "\n") + 1
+	} else if style.FontName != "" && style.FontSize > 0 {
+		pc.lines = lines
 	}
 	return float64(n)*t.lineHeight() + vPad
 }
@@ -1167,7 +1178,7 @@ func (t *Table) renderCellGroup(placed []placedCell, rowH []float64, colX []floa
 					return err
 				}
 			} else if pc.cell.Text != "" {
-				if err := t.renderCellText(pc.cell.Text, contentX, contentY, contentW, cellH, style); err != nil {
+				if err := t.renderCellText(pc.cell.Text, pc.lines, contentX, contentY, contentW, cellH, style); err != nil {
 					return err
 				}
 			}
@@ -1193,10 +1204,13 @@ func (t *Table) renderCellGroup(placed []placedCell, rowH []float64, colX []floa
 //   - contentW: available horizontal space for text (cell width minus h-padding).
 //   - cellH: total outer cell height (including padding), used for VAlign.
 //   - style: resolved cell style, used for alignment and padding values.
-func (t *Table) renderCellText(text string, contentX, contentY, contentW, cellH float64, style CellStyle) error {
-	lines, err := t.cellLines(text, contentW, style)
-	if err != nil {
-		return err
+//   - lines: text already split into lines (placedCell.lines), or nil.
+func (t *Table) renderCellText(text string, lines []string, contentX, contentY, contentW, cellH float64, style CellStyle) error {
+	if lines == nil {
+		var err error
+		if lines, err = t.cellLines(text, contentW, style); err != nil {
+			return err
+		}
 	}
 	if len(lines) == 0 {
 		return nil

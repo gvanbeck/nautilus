@@ -132,7 +132,7 @@ func TestMeasureCellHeight_noWrap(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolveGrid: %v", err)
 	}
-	noWrap, wrapped := tbl.measureCellHeight(placed[0]), tbl.measureCellHeight(placed[1])
+	noWrap, wrapped := tbl.measureCellHeight(&placed[0]), tbl.measureCellHeight(&placed[1])
 	if noWrap != doc.lineHeight() || wrapped <= noWrap {
 		t.Errorf("noWrap = %v (want one line, %v), wrapped = %v (want more)", noWrap, doc.lineHeight(), wrapped)
 	}
