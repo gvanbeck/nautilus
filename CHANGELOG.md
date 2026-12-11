@@ -27,6 +27,15 @@ All notable changes to this project will be documented in this file.
 - `Document.WriteBaseline` draws text with its baseline at y (reportlab's
   `drawString`), next to `WriteLine`, which takes the top of the line.
 
+#### Many documents and concurrency (`pdf`)
+
+- `Save` and `Output` build and compress the page contents, embedded fonts
+  and ToUnicode maps on up to `runtime.GOMAXPROCS(0)` goroutines while the
+  objects are still written in order; the bytes do not change. Set
+  `Config.Workers` to cap the goroutines (1 writes on the calling goroutine).
+- `FontCache` (`Config.FontCache`) parses a font file once for all documents
+  that share the cache, also when they are made on different goroutines.
+
 #### Layout (`pdf/layout`)
 
 - `layout.Table` turns a `pdf.Table` into a flowable that splits only between
@@ -38,8 +47,55 @@ All notable changes to this project will be documented in this file.
 - `pdf.NoBorder` (a `BorderSpec` with negative thickness) draws no line, also
   where the table default would draw one.
 
+### Performance
+
+The output stays byte for byte the same; measured on tables, long text,
+repeated images and small documents, the time drops by 81–93 % and the
+memory allocated by 59–92 %.
+
+- Drawing a table no longer scans all cells for every row group (quadratic in
+  the number of rows), and a cell's text is wrapped once instead of when it
+  is measured and again when it is drawn.
+- `emoji.Split` skips the grapheme scan for text that holds no emoji
+  candidate and finds only grapheme boundaries otherwise (about 90× faster
+  for plain text); it ran for every measured word.
+- `SetFont` finds the font in a map instead of scanning every PDF object.
+- Content streams are formatted with `strconv` instead of `fmt`, and zlib
+  writers are reused instead of allocating a compressor per page and font.
+- Measuring text no longer allocates per word or looks every glyph up twice;
+  coordinates no longer allocate on every conversion.
+- An image file drawn again is not read from disk again; the image cache is
+  a map instead of a scan.
+- PNGs with transparency are split into colour and alpha without growing the
+  buffers pixel by pixel, and on a goroutine of their own from the moment
+  they are drawn, overlapping with the layout of the rest of the document
+  (unless `Config.Workers` is 1). An error in such an image's data is then
+  reported by `Save`/`Output` instead of the drawing call.
+- A `NoWrap` cell is truncated with one measurement of its text instead of
+  one per character taken off (quadratic in its length);
+  `emoji.MayContainEmoji` tells when every prefix of a text is plain text.
+- The font subset copies glyphs instead of appending them byte by byte, and
+  the ToUnicode map is built in linear time.
+
 ### Fixes
 
+- `Build` gave the wrong total in "page N of M" when the page breaks
+  depended on text or tables: its counting pass did not measure text
+  (`WriteText` returned y unchanged, `MeasureText` 0) and gave every table
+  row one line. The demo said "Page 25 of 24". The counting pass now lays
+  the pages out on a scratch PDF exactly as the rendering pass does. Header
+  and footer callbacks also run in it, with `PageInfo.Total` 0 as
+  `PageInfo` documented, since a font they set changes the layout after
+  them.
+- A PNG with transparency whose image data is shorter than its size is an
+  error instead of a panic.
+- Writing a document a second time (`Save` and then `Output`) produced a
+  broken PDF: the pages were added to the page tree again.
+- `Save` and `Output` return an error from building an object or from the
+  destination instead of dropping it and writing a broken PDF.
+- The RC4 object key of an encrypted PDF was built in a slice shared between
+  calls; harmless while one goroutine wrote the PDF, a data race with
+  several.
 - Interlaced (Adam7) and 16-bit PNGs no longer fail with "Interlacing not
   supported" / "16-bit depth not supported": they are decoded and re-encoded
   as a plain 8-bit PNG before embedding (the same pixels; 16-bit channels

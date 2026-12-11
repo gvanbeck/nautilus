@@ -697,11 +697,17 @@ doc.Build(func() {
 doc.Save("report.pdf")
 ```
 
-During the counting pass:
-- `AddPage` increments the counter but produces no PDF content
-- `SetFont` tracks font state but does not call gopdf
-- `WriteLine`, `WriteText`, `WriteLineRTL`, `WriteTextRTL`, `SetTextColor`, `DrawBorder` are no-ops
-- `RegisterFont` always executes (fonts must be available for both passes)
+The counting pass lays the pages out on a scratch PDF that is thrown away,
+exactly as the rendering pass does, so the pages break in the same places:
+- text is measured and wrapped, so `WriteText` returns the same y in both passes
+- tables measure their rows and draw their cells
+- header and footer callbacks run, with `PageInfo.Total` still 0
+- images, drawing primitives and borders are skipped (they do not move content)
+- `RegisterFont` executes in both passes
+
+The rendering pass starts from the state the document had before the
+counting pass (active font, line height, callbacks), so `fn` must lay out the
+same content both times.
 
 ### Output
 
@@ -712,6 +718,25 @@ doc.Save("output.pdf")
 // Write to any io.Writer.
 var buf bytes.Buffer
 doc.Output(&buf)
+```
+
+### Many documents and concurrency
+
+Writing a PDF (`Save`, `Output`) builds and compresses the page contents and
+fonts on up to `runtime.GOMAXPROCS(0)` goroutines; the bytes are the same as
+when written on one goroutine. A program that already makes many documents
+side by side can set `Config.Workers` to 1.
+
+A `Document` is not safe for concurrent use, but separate documents can be
+made on separate goroutines. Share one `FontCache` between them, so that each
+font file is read and parsed once instead of once per document:
+
+```go
+fonts := pdf.NewFontCache() // once, for the whole program
+
+// Per document, on any goroutine:
+doc, err := pdf.New(pdf.Config{FontCache: fonts})
+doc.RegisterFont("regular", "/path/to/NotoSans-Regular.ttf")
 ```
 
 ## Drawing primitives

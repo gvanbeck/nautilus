@@ -667,11 +667,18 @@ doc.Build(func() {
 doc.Save("rapport.pdf")
 ```
 
-Tijdens de telfase:
-- `AddPage` verhoogt de teller maar produceert geen PDF-inhoud
-- `SetFont` houdt de lettertypestatus bij maar roept gopdf niet aan
-- `WriteLine`, `WriteText`, `WriteLineRTL`, `WriteTextRTL`, `SetTextColor`, `DrawBorder` zijn no-ops
-- `RegisterFont` wordt altijd uitgevoerd (lettertypen moeten beschikbaar zijn voor beide fasen)
+De telfase legt de pagina's op een kladversie van de PDF die daarna wordt
+weggegooid, precies zoals de renderfase dat doet, zodat de pagina's op
+dezelfde plaatsen breken:
+- tekst wordt gemeten en afgebroken, zodat `WriteText` in beide fasen dezelfde y teruggeeft
+- tabellen meten hun rijen en tekenen hun cellen
+- kop- en voettekstcallbacks lopen, met `PageInfo.Total` nog 0
+- afbeeldingen, tekenprimitieven en randen worden overgeslagen (ze verschuiven geen inhoud)
+- `RegisterFont` wordt in beide fasen uitgevoerd
+
+De renderfase start vanuit de toestand die het document vóór de telfase had
+(actief lettertype, regelhoogte, callbacks), dus `fn` moet beide keren
+dezelfde inhoud opmaken.
 
 ### Uitvoer
 
@@ -682,6 +689,27 @@ doc.Save("uitvoer.pdf")
 // Schrijf naar elke io.Writer.
 var buf bytes.Buffer
 doc.Output(&buf)
+```
+
+### Veel documenten en concurrency
+
+Bij het wegschrijven van een PDF (`Save`, `Output`) worden de pagina-inhoud en
+de lettertypen op maximaal `runtime.GOMAXPROCS(0)` goroutines opgebouwd en
+gecomprimeerd; de bytes zijn dezelfde als bij schrijven op één goroutine. Een
+programma dat al veel documenten naast elkaar maakt, kan `Config.Workers` op 1
+zetten.
+
+Een `Document` is niet veilig voor gelijktijdig gebruik, maar afzonderlijke
+documenten kunnen op afzonderlijke goroutines gemaakt worden. Deel er één
+`FontCache` tussen, zodat elk lettertypebestand één keer gelezen en geparsed
+wordt in plaats van één keer per document:
+
+```go
+fonts := pdf.NewFontCache() // één keer, voor het hele programma
+
+// Per document, op eender welke goroutine:
+doc, err := pdf.New(pdf.Config{FontCache: fonts})
+doc.RegisterFont("regular", "/pad/naar/NotoSans-Regular.ttf")
 ```
 
 ## Tekenprimatieven
