@@ -64,7 +64,9 @@ type OverlayFunc func(doc *Document, info PageInfo)
 // SetPageOverlay registers fn to draw on every page when the document is
 // written (Save, Output), with PageInfo.Total the number of pages: "Page N
 // of M" in a single pass, without Build.  fn runs once per page, in page
-// order, and what it draws lies on top of the page.  It runs after the
+// order, and what it draws lies on top of the page, in the graphics state the
+// page's content left behind (as for a footer): set the font and the colours
+// it uses.  It runs after the
 // layout, so state from laying a page out (a chapter title, say) has to be
 // kept per page by the caller.  Pages added after a write get the overlay at
 // the next write.  Pass nil to remove it.
@@ -73,6 +75,7 @@ type OverlayFunc func(doc *Document, info PageInfo)
 //
 //	doc.SetPageOverlay(func(d *pdf.Document, info pdf.PageInfo) {
 //	    d.SetFont("regular", 8)
+//	    d.SetTextColor(120, 120, 120)
 //	    label := fmt.Sprintf("Page %d of %d", info.Number, info.Total)
 //	    w, _ := d.MeasureText(label)
 //	    d.WriteLine(label, d.ContentRightX()-w, d.PageHeight()-20)
@@ -95,7 +98,10 @@ func (d *Document) renderOverlays() error {
 		d.overlay(d, PageInfo{Number: n, Total: total})
 	}
 	d.overlaid = total
-	return d.pdf.DrawOnPage(total)
+	if err := d.pdf.DrawOnPage(total); err != nil {
+		return fmt.Errorf("pdf: page overlay: %w", err)
+	}
+	return nil
 }
 
 // SetTotalPages explicitly sets the total page count used in PageInfo.Total.
