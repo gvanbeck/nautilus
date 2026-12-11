@@ -46,6 +46,7 @@ Every change is marked in the code itself as well, with
 | `cache_content_text.go` `createContent` | int → float accumulation; `defaultWidth` for an unknown character; `0.001*size*Σ` instead of `Σ*(size/1000)` | `lib/rl_accel.py:106` |
 | `cid_font_obj.go` `/W` array | `%d` on a truncated uint → real number | otherwise a viewer accumulates the truncation within a single `Tj` |
 | `reportlab_real.go` | new: `pdfReal` | format `/W` following ReportLab's `fp_str` rule (`lib/rl_accel.py:41-60`) |
+| `cache_content_text.go` `write`, `page_obj.go`, `pages_obj.go` | text position (`TD`) and `/MediaBox` via `pdfReal` instead of `%.2f` | at the page edge 0.005pt decides whether a glyph lies on the page: with `%.2f` (595.28 instead of 595.2756) text that ReportLab cuts at the edge stayed on the page |
 
 `replaceGlyphThatNotFound` and the `OnGlyphNotFoundSubstitute` option have
 become dead code as a result. They are kept to keep the diff with upstream

@@ -144,9 +144,12 @@ func (c *cacheContentText) write(w io.Writer, protection *PDFProtection) error {
 
 	b := appendGS(streamBuf(w), c.cellOpt.extGStateIndexes)
 	b = append(b, "BT\n"...)
-	b = appendF2(b, x)
+	// DEVIATION FROM UPSTREAM: the text position as reportlab writes it
+	// (fp_str) instead of %.2f, where a glyph at the page edge can land on
+	// the other side of it. See VENDOR.md.
+	b = append(b, pdfReal(x)...)
 	b = append(b, ' ')
-	b = appendF2(b, y)
+	b = append(b, pdfReal(y)...)
 	b = append(b, " TD\n/F"...)
 	b = appendInt(b, c.fontCountIndex)
 	b = append(b, ' ')
