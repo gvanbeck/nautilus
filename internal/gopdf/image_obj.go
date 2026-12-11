@@ -2,6 +2,7 @@ package gopdf
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"image"
 
@@ -23,6 +24,10 @@ type ImageObj struct {
 	rawImgReader  *bytes.Reader
 	imginfo       imgInfo
 	pdfProtection *PDFProtection
+	// pending, for an image read on another goroutine (a GIF, see
+	// parseAsync), gives the parsed imginfo; until then imginfo holds
+	// only what drawing needs and the object numbers drawing gives.
+	pending *imageParse
 	//getRoot func() *GoPdf
 }
 
@@ -39,21 +44,24 @@ func (i *ImageObj) protection() *PDFProtection {
 }
 
 func (i *ImageObj) write(w io.Writer, objID int) error {
-	data, smask := i.imginfo.data, i.imginfo.smask
-	if i.imginfo.alpha != nil {
-		var err error
-		if data, smask, err = i.imginfo.alpha.result(); err != nil {
+	info, err := i.info()
+	if err != nil {
+		return err
+	}
+	data, smask := info.data, info.smask
+	if info.alpha != nil {
+		if data, smask, err = info.alpha.result(); err != nil {
 			return err
 		}
 	}
 
 	if i.IsMask {
 		data = smask
-		if err := writeMaskImgProps(w, i.imginfo); err != nil {
+		if err := writeMaskImgProps(w, info); err != nil {
 			return err
 		}
 	} else {
-		if err := writeImgProps(w, i.imginfo, i.SplittedMask); err != nil {
+		if err := writeImgProps(w, info, i.SplittedMask); err != nil {
 			return err
 		}
 	}
@@ -116,6 +124,9 @@ func (i *ImageObj) createSMask() (*SMask, error) {
 func (i *ImageObj) createDeviceRGB() (*DeviceRGBObj, error) {
 	var dRGB DeviceRGBObj
 	dRGB.data = i.imginfo.pal
+	if i.pending != nil {
+		dRGB.img = i // the palette is known once the image is read
+	}
 	return &dRGB, nil
 }
 
@@ -206,9 +217,22 @@ func (i *ImageObj) parse() error {
 	return i.parseAsync(false)
 }
 
-// parseAsync parses the image, with async the costly part of a PNG with
-// transparency on another goroutine (see alphaSplit).
+// parseAsync parses the image, with async the costly part on another
+// goroutine: splitting the alpha of a PNG with transparency (see alphaSplit),
+// or decoding a GIF and converting it to PNG. A GIF always becomes an
+// indexed PNG without alpha channel (image/png writes a *image.Paletted with
+// its palette), so the objects it needs are known before it is read. Errors
+// in what runs on another goroutine show when the image is written.
 func (i *ImageObj) parseAsync(async bool) error {
+
+	if async {
+		i.rawImgReader.Seek(0, 0)
+		if _, format, err := image.DecodeConfig(i.rawImgReader); err == nil && format == "gif" {
+			i.imginfo = imgInfo{formatName: format, colspace: "Indexed"}
+			i.pending = startImageParse(i.rawImgReader)
+			return nil
+		}
+	}
 
 	i.rawImgReader.Seek(0, 0)
 	imginfo, err := parseImg(i.rawImgReader, async)
@@ -223,4 +247,62 @@ func (i *ImageObj) parseAsync(async bool) error {
 // Parse parse img
 func (i *ImageObj) Parse() error {
 	return i.parse()
+}
+
+// info returns the parsed image, with the object numbers drawing gave it;
+// for an image read on another goroutine it waits for that.
+func (i *ImageObj) info() (imgInfo, error) {
+	if i.pending == nil {
+		return i.imginfo, nil
+	}
+	info, err := i.pending.result()
+	if err != nil {
+		return imgInfo{}, err
+	}
+	info.smarkObjID, info.deviceRGBObjID = i.imginfo.smarkObjID, i.imginfo.deviceRGBObjID
+	return info, nil
+}
+
+// imageParse is an image read on a goroutine of its own.
+type imageParse struct {
+	done     chan struct{}
+	info     imgInfo
+	err      error
+	panicked bool
+	panicVal any
+}
+
+var errGifNotIndexed = errors.New("gif: not converted to an indexed image without alpha")
+
+// startImageParse reads the GIF in raw on another goroutine. raw is not read
+// by anything else.
+func startImageParse(raw *bytes.Reader) *imageParse {
+	p := &imageParse{done: make(chan struct{})}
+	data := make([]byte, raw.Size())
+	raw.ReadAt(data, 0) //nolint:errcheck // a bytes.Reader holds all of it
+	go func() {
+		imageSlots <- struct{}{}
+		defer func() { <-imageSlots }()
+		defer close(p.done)
+		defer func() {
+			if v := recover(); v != nil {
+				p.panicked, p.panicVal = true, v
+			}
+		}()
+		p.info, p.err = parseImg(bytes.NewReader(data), false)
+		if p.err == nil && (!isColspaceIndexed(p.info) || haveSMask(p.info)) {
+			p.err = errGifNotIndexed // drawing made the objects of an indexed image
+		}
+	}()
+	return p
+}
+
+// result waits for the image; a panic in reading it is raised again here, on
+// the goroutine that writes the image.
+func (p *imageParse) result() (imgInfo, error) {
+	<-p.done
+	if p.panicked {
+		panic(p.panicVal)
+	}
+	return p.info, p.err
 }

@@ -21,8 +21,9 @@ type alphaSplit struct {
 	panicVal     any
 }
 
-// alphaSlots bounds the splits running at the same time, over all documents.
-var alphaSlots = make(chan struct{}, runtime.GOMAXPROCS(0))
+// imageSlots bounds the images read on goroutines of their own (alpha splits
+// and GIFs) at the same time, over all documents.
+var imageSlots = make(chan struct{}, runtime.GOMAXPROCS(0))
 
 // newAlphaSplit splits data, the deflated rows of a w×h PNG with alpha (gray
 // with alpha when gray, RGBA otherwise), now or, with async, on another
@@ -34,8 +35,8 @@ func newAlphaSplit(data []byte, w, h int, gray, async bool) *alphaSplit {
 		return a
 	}
 	go func() {
-		alphaSlots <- struct{}{}
-		defer func() { <-alphaSlots }()
+		imageSlots <- struct{}{}
+		defer func() { <-imageSlots }()
 		a.run(data, w, h, gray)
 	}()
 	return a
