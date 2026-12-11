@@ -1,7 +1,6 @@
 package gopdf
 
 import (
-	"fmt"
 	"io"
 )
 
@@ -10,13 +9,14 @@ type cacheContentLineType struct {
 }
 
 func (c *cacheContentLineType) write(w io.Writer, protection *PDFProtection) error {
+	var err error
 	switch c.lineType {
 	case "dashed":
-		fmt.Fprint(w, "[5] 2 d\n")
+		_, err = io.WriteString(w, "[5] 2 d\n")
 	case "dotted":
-		fmt.Fprint(w, "[2 3] 11 d\n")
+		_, err = io.WriteString(w, "[2 3] 11 d\n")
 	default:
-		fmt.Fprint(w, "[] 0 d\n")
+		_, err = io.WriteString(w, "[] 0 d\n")
 	}
-	return nil
+	return err
 }

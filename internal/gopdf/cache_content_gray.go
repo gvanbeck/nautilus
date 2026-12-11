@@ -1,7 +1,6 @@
 package gopdf
 
 import (
-	"fmt"
 	"io"
 )
 
@@ -14,6 +13,9 @@ type cacheContentGray struct {
 }
 
 func (c *cacheContentGray) write(w io.Writer, protection *PDFProtection) error {
-	fmt.Fprintf(w, "%.2f %s\n", c.scale, c.grayType)
-	return nil
+	b := appendF2(streamBuf(w), c.scale)
+	b = append(b, ' ')
+	b = append(b, c.grayType...)
+	_, err := w.Write(append(b, '\n'))
+	return err
 }

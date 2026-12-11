@@ -2,7 +2,6 @@ package gopdf
 
 import (
 	"errors"
-	"fmt"
 	"io"
 	"math"
 	"strconv"
@@ -143,24 +142,27 @@ func (c *cacheContentText) write(w io.Writer, protection *PDFProtection) error {
 		return err
 	}
 
-	for _, extGStateIndex := range c.cellOpt.extGStateIndexes {
-		linkToGSObj := fmt.Sprintf("/GS%d gs\n", extGStateIndex)
-		if _, err := io.WriteString(w, linkToGSObj); err != nil {
-			return err
-		}
-	}
-
-	if _, err := io.WriteString(w, "BT\n"); err != nil {
-		return err
-	}
-
-	fmt.Fprintf(w, "%0.2f %0.2f TD\n", x, y)
-	fmt.Fprintf(w, "/F%d %s Tf %s Tc\n", c.fontCountIndex, FormatFloatTrim(c.fontSize), FormatFloatTrim(c.charSpacing))
+	b := appendGS(streamBuf(w), c.cellOpt.extGStateIndexes)
+	b = append(b, "BT\n"...)
+	b = appendF2(b, x)
+	b = append(b, ' ')
+	b = appendF2(b, y)
+	b = append(b, " TD\n/F"...)
+	b = appendInt(b, c.fontCountIndex)
+	b = append(b, ' ')
+	b = appendFloatTrim(b, c.fontSize)
+	b = append(b, " Tf "...)
+	b = appendFloatTrim(b, c.charSpacing)
+	b = append(b, " Tc\n"...)
 
 	if c.txtColorMode == "color" {
+		if _, err := w.Write(b); err != nil {
+			return err
+		}
 		c.textColor.write(w, protection)
+		b = streamBuf(w)
 	}
-	io.WriteString(w, "[<")
+	b = append(b, "[<"...)
 
 	unitsPerEm := int(c.fontSubset.ttfp.UnitsPerEm())
 	var leftRune rune
@@ -179,17 +181,21 @@ func (c *cacheContentText) write(w io.Writer, protection *PDFProtection) error {
 			pairval := kern(c.fontSubset, leftRune, r, leftRuneIndex, glyphindex)
 			pairvalPdfUnit = convertTTFUnit2PDFUnit(int(pairval), unitsPerEm)
 			if pairvalPdfUnit != 0 {
-				fmt.Fprintf(w, ">%d<", (-1)*pairvalPdfUnit)
+				b = append(b, '>')
+				b = appendInt(b, (-1)*pairvalPdfUnit)
+				b = append(b, '<')
 			}
 		}
 
-		fmt.Fprintf(w, "%04X", glyphindex)
+		b = appendHex04(b, glyphindex)
 		leftRune = r
 		leftRuneIndex = glyphindex
 	}
 
-	io.WriteString(w, ">] TJ\n")
-	io.WriteString(w, "ET\n")
+	b = append(b, ">] TJ\nET\n"...)
+	if _, err := w.Write(b); err != nil {
+		return err
+	}
 
 	if c.fontStyle&Underline == Underline {
 		if err := c.underline(w); err != nil {
@@ -203,9 +209,13 @@ func (c *cacheContentText) write(w io.Writer, protection *PDFProtection) error {
 }
 
 func (c *cacheContentText) drawBorder(w io.Writer) error {
+	if c.cellOpt.Border&(Top|Left|Right|Bottom) == 0 {
+		return nil
+	}
 
 	//stream.WriteString(fmt.Sprintf("%.2f w\n", 0.1))
 	lineOffset := c.lineWidth * 0.5
+	b := streamBuf(w)
 
 	if c.cellOpt.Border&Top == Top {
 
@@ -213,10 +223,7 @@ func (c *cacheContentText) drawBorder(w io.Writer) error {
 		startY := c.pageHeight() - c.y
 		endX := c.x + c.cellWidthPdfUnit + lineOffset
 		endY := startY
-		_, err := fmt.Fprintf(w, "%0.2f %0.2f m %0.2f %0.2f l s\n", startX, startY, endX, endY)
-		if err != nil {
-			return err
-		}
+		b = appendSegment(b, startX, startY, endX, endY, "s")
 	}
 
 	if c.cellOpt.Border&Left == Left {
@@ -224,10 +231,7 @@ func (c *cacheContentText) drawBorder(w io.Writer) error {
 		startY := c.pageHeight() - c.y
 		endX := c.x
 		endY := startY - c.cellHeightPdfUnit
-		_, err := fmt.Fprintf(w, "%0.2f %0.2f m %0.2f %0.2f l s\n", startX, startY, endX, endY)
-		if err != nil {
-			return err
-		}
+		b = appendSegment(b, startX, startY, endX, endY, "s")
 	}
 
 	if c.cellOpt.Border&Right == Right {
@@ -235,10 +239,7 @@ func (c *cacheContentText) drawBorder(w io.Writer) error {
 		startY := c.pageHeight() - c.y
 		endX := c.x + c.cellWidthPdfUnit
 		endY := startY - c.cellHeightPdfUnit
-		_, err := fmt.Fprintf(w, "%0.2f %0.2f m %0.2f %0.2f l s\n", startX, startY, endX, endY)
-		if err != nil {
-			return err
-		}
+		b = appendSegment(b, startX, startY, endX, endY, "s")
 	}
 
 	if c.cellOpt.Border&Bottom == Bottom {
@@ -246,13 +247,11 @@ func (c *cacheContentText) drawBorder(w io.Writer) error {
 		startY := c.pageHeight() - c.y - c.cellHeightPdfUnit
 		endX := c.x + c.cellWidthPdfUnit + lineOffset
 		endY := startY
-		_, err := fmt.Fprintf(w, "%0.2f %0.2f m %0.2f %0.2f l s\n", startX, startY, endX, endY)
-		if err != nil {
-			return err
-		}
+		b = appendSegment(b, startX, startY, endX, endY, "s")
 	}
 
-	return nil
+	_, err := w.Write(b)
+	return err
 }
 
 func (c *cacheContentText) underline(w io.Writer) error {
@@ -288,11 +287,8 @@ func (c *cacheContentText) underline(w io.Writer) error {
 	underlineThicknessPx := c.fontSubset.GetUnderlineThicknessPx(c.fontSize) * coefUnderlineThickness
 
 	yUnderlinePosition := c.pageHeight() - c.y + underlinePositionPx - baseline
-	if _, err := fmt.Fprintf(w, "%0.2f %0.2f %0.2f %0.2f re f\n", c.x, yUnderlinePosition, c.cellWidthPdfUnit, underlineThicknessPx); err != nil {
-		return err
-	}
-
-	return nil
+	_, err := w.Write(appendRect(streamBuf(w), c.x, yUnderlinePosition, c.cellWidthPdfUnit, underlineThicknessPx, "f"))
+	return err
 }
 
 func (c *cacheContentText) createContent() (float64, float64, error) {

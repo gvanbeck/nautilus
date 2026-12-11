@@ -1,7 +1,6 @@
 package gopdf
 
 import (
-	"fmt"
 	"io"
 )
 
@@ -14,29 +13,30 @@ type cacheContentPolygon struct {
 
 func (c *cacheContentPolygon) write(w io.Writer, protection *PDFProtection) error {
 
-	fmt.Fprintf(w, "q\n")
-	for _, extGStateIndex := range c.opts.extGStateIndexes {
-		fmt.Fprintf(w, "/GS%d gs\n", extGStateIndex)
-	}
+	b := append(streamBuf(w), "q\n"...)
+	b = appendGS(b, c.opts.extGStateIndexes)
 
 	for i, point := range c.points {
-		fmt.Fprintf(w, "%.2f %.2f", point.X, c.pageHeight-point.Y)
+		b = appendF2(b, point.X)
+		b = append(b, ' ')
+		b = appendF2(b, c.pageHeight-point.Y)
 		if i == 0 {
-			fmt.Fprintf(w, " m ")
+			b = append(b, " m "...)
 		} else {
-			fmt.Fprintf(w, " l ")
+			b = append(b, " l "...)
 		}
 
 	}
 
 	if c.style == "F" {
-		fmt.Fprintf(w, " f\n")
+		b = append(b, " f\n"...)
 	} else if c.style == "FD" || c.style == "DF" {
-		fmt.Fprintf(w, " b\n")
+		b = append(b, " b\n"...)
 	} else {
-		fmt.Fprintf(w, " s\n")
+		b = append(b, " s\n"...)
 	}
 
-	fmt.Fprintf(w, "Q\n")
-	return nil
+	b = append(b, "Q\n"...)
+	_, err := w.Write(b)
+	return err
 }
