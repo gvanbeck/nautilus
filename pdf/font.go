@@ -99,12 +99,7 @@ func (d *Document) CurrentFontSize() (float64, bool) {
 // MeasureText returns the width in points that text would occupy when rendered
 // with the currently active font and size.  A font must be set before calling
 // this method.
-//
-// Returns 0 during the counting pass of Build.
 func (d *Document) MeasureText(text string) (float64, error) {
-	if d.countingMode {
-		return 0, nil
-	}
 	w, err := d.pdf.MeasureTextWidth(text)
 	if err != nil {
 		return 0, fmt.Errorf("pdf: measure text: %w", err)

@@ -68,15 +68,20 @@ func (d *Document) SetTotalPages(n int) {
 // Build executes fn twice to support headers and footers that display the
 // total page count ("Page N of M").
 //
-// First pass (counting): AddPage increments an internal counter but no PDF
-// content is produced.  All drawing calls (WriteLine, WriteText, SetFont, …)
-// are no-ops so fn must not rely on side-effects that persist between passes.
+// First pass (counting): fn lays the pages out on a scratch PDF that is
+// thrown away, exactly as in the second pass: text is measured and wrapped,
+// tables are sized, and headers and footers run (with PageInfo.Total 0),
+// so the pages break where they will in the PDF.  Only images are not
+// embedded.  The number of pages it adds becomes the total.  fn must make
+// the same layout both times and must not rely on side-effects that persist
+// between passes.
 //
-// Second pass (rendering): fn is called again with the total page count
-// available in every PageInfo.Total field.
+// Second pass (rendering): fn is called again, from the state the document
+// had before the first pass, with the total page count available in every
+// PageInfo.Total field.
 //
 // Fonts must be registered with RegisterFont before calling Build (or inside
-// fn — RegisterFont is always executed, even during the counting pass).
+// fn, which registers them in both passes).
 //
 // Example:
 //
@@ -96,15 +101,22 @@ func (d *Document) SetTotalPages(n int) {
 //	doc.Save("report.pdf")
 func (d *Document) Build(fn func()) {
 	// ── Phase 1: counting pass ──────────────────────────────────────────
+	// On a scratch PDF with the same fonts; the document's own state (the
+	// active font, the line height, the callbacks) is put back afterwards.
+	saved := *d
+	scratch := d.newPDF()
+	scratch.AddFontsFrom(d.pdf) //nolint:errcheck // never fails for registered fonts
+	d.pdf = scratch
 	d.countingMode = true
 	d.pageCount = 0
 	d.lastFooterPage = 0
 	fn()
-	// Finalize the last page's footer count even in counting mode so that
-	// totalPages reflects the true number of pages.
-	d.totalPages = d.pageCount
+	d.renderFooterIfNeeded()
+	total := d.pageCount
 
 	// ── Phase 2: rendering pass ─────────────────────────────────────────
+	*d = saved
+	d.totalPages = total
 	d.countingMode = false
 	d.pageCount = 0
 	d.lastFooterPage = 0

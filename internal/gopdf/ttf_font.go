@@ -48,3 +48,17 @@ func (gp *GoPdf) AddTTFFontParsed(family string, f *TTFFont) error {
 	subsetFont.ttfp = f.ttfp
 	return gp.setSubsetFontObject(subsetFont, family, f.option)
 }
+
+// AddFontsFrom registers every font of src in gp under the same family and
+// style, in the same order, sharing src's parsed font data: text measures
+// the same in both documents.
+func (gp *GoPdf) AddFontsFrom(src *GoPdf) error {
+	for _, obj := range src.pdfObjs {
+		if s, ok := obj.(*SubsetFontObj); ok {
+			if err := gp.AddTTFFontParsed(s.GetFamily(), &TTFFont{ttfp: s.ttfp, option: s.ttfFontOption}); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}

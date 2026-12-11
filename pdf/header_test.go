@@ -126,7 +126,7 @@ func TestBuild_totalPagesKnown(t *testing.T) {
 	doc.Build(func() {
 		for range pageCount {
 			doc.AddPage()
-			// Simulate writing content (no-op during counting pass).
+			// Content is laid out in both passes.
 			doc.SetFont("regular", 12)  //nolint
 			doc.WriteText("body", 50, 60, 495) //nolint
 		}
@@ -137,15 +137,18 @@ func TestBuild_totalPagesKnown(t *testing.T) {
 		t.Fatalf("Output: %v", err)
 	}
 
-	if len(headerInfos) != pageCount {
-		t.Fatalf("header called %d times, want %d", len(headerInfos), pageCount)
+	// Once per page in the counting pass (Total still 0), once per page in
+	// the rendering pass.
+	if len(headerInfos) != 2*pageCount {
+		t.Fatalf("header called %d times, want %d", len(headerInfos), 2*pageCount)
 	}
 	for i, info := range headerInfos {
-		if info.Number != i+1 {
-			t.Errorf("headerInfos[%d].Number = %d, want %d", i, info.Number, i+1)
+		want := pdf.PageInfo{Number: i%pageCount + 1}
+		if i >= pageCount {
+			want.Total = pageCount
 		}
-		if info.Total != pageCount {
-			t.Errorf("headerInfos[%d].Total = %d, want %d", i, info.Total, pageCount)
+		if info != want {
+			t.Errorf("headerInfos[%d] = %+v, want %+v", i, info, want)
 		}
 	}
 }
@@ -178,12 +181,18 @@ func TestBuild_footerReceivesTotal(t *testing.T) {
 		t.Fatalf("Output: %v", err)
 	}
 
-	if len(footerTotals) != pageCount {
-		t.Fatalf("footer called %d times, want %d", len(footerTotals), pageCount)
+	// Once per page in the counting pass (Total still 0), once per page in
+	// the rendering pass.
+	if len(footerTotals) != 2*pageCount {
+		t.Fatalf("footer called %d times, want %d", len(footerTotals), 2*pageCount)
 	}
 	for i, tot := range footerTotals {
-		if tot != pageCount {
-			t.Errorf("footerTotals[%d] = %d, want %d", i, tot, pageCount)
+		want := 0
+		if i >= pageCount {
+			want = pageCount
+		}
+		if tot != want {
+			t.Errorf("footerTotals[%d] = %d, want %d", i, tot, want)
 		}
 	}
 }

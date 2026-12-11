@@ -317,10 +317,8 @@ func (cfg *TableConfig) tableWidth() float64 {
 // # Auto row heights and Build
 //
 // Auto row heights are measured by temporarily setting the cell font and
-// measuring wrapped text.  This requires gopdf to have an active font, which
-// is only the case during the rendering pass of Build — not the counting pass.
-// To use auto-height rows inside Build, ensure all rows have an explicit
-// Height, or accept that page-break counting may be approximate.
+// measuring wrapped text, in both passes of Build, so the counting pass
+// breaks the pages where the rendering pass does.
 //
 // # Example
 //
@@ -391,9 +389,6 @@ func (t *Table) AddRows(rows ...Row) *Table {
 //
 // Draw calls Document.AddPage when a row group does not fit on the current
 // page, which triggers any registered header/footer callbacks.
-//
-// During the counting pass of Build, Draw simulates page breaks without
-// rendering any content.
 func (t *Table) Draw() error {
 	if len(t.cfg.ColWidths) == 0 {
 		return fmt.Errorf("pdf: table: no column widths defined")
@@ -441,19 +436,13 @@ func (t *Table) Draw() error {
 			// overflowing group does not already include those rows (which
 			// happens when MinOrphanRows merges the header into the first
 			// group — re-rendering would produce a duplicate header).
-			if rr := t.cfg.RepeatRows; rr > 0 && rr <= len(t.rows) && !t.doc.countingMode && grp.startRow >= rr {
+			if rr := t.cfg.RepeatRows; rr > 0 && rr <= len(t.rows) && grp.startRow >= rr {
 				repeatH := sumF(rowH[0:rr])
 				if err := t.renderRowRange(placed, rowH, colX, curY, 0, rr-1); err != nil {
 					return err
 				}
 				curY += repeatH
 			}
-		}
-
-		if t.doc.countingMode {
-			// Counting pass: only simulate page breaks, no drawing.
-			curY += grpH
-			continue
 		}
 
 		if err := t.renderCellGroup(placed, rowH, colX, curY, grp.startRow, grp.endRow); err != nil {
@@ -464,7 +453,7 @@ func (t *Table) Draw() error {
 	}
 
 	// ── Step 6: outer border for last (or only) segment ─────────────────
-	if !t.doc.countingMode && curY > segTopY {
+	if curY > segTopY {
 		if err := t.drawSegmentBorder(segTopY, curY-segTopY, isFirst, true); err != nil {
 			return err
 		}
@@ -535,17 +524,13 @@ func (p *PreparedTable) DrawGroups(from, to int, x, y float64, firstSegment, las
 	colX := p.t.colPositionsAt(x)
 	curY := y
 	for _, g := range p.groups[from : to+1] {
-		if !p.t.doc.countingMode {
-			if err := p.t.renderCellGroup(p.placed, p.rowH, colX, curY, g.Start, g.End); err != nil {
-				return 0, err
-			}
+		if err := p.t.renderCellGroup(p.placed, p.rowH, colX, curY, g.Start, g.End); err != nil {
+			return 0, err
 		}
 		curY += g.Height
 	}
-	if !p.t.doc.countingMode {
-		if err := p.t.drawSegmentBorderAt(x, y, curY-y, firstSegment, lastSegment); err != nil {
-			return 0, err
-		}
+	if err := p.t.drawSegmentBorderAt(x, y, curY-y, firstSegment, lastSegment); err != nil {
+		return 0, err
 	}
 	return curY - y, nil
 }
@@ -850,19 +835,6 @@ func (t *Table) resolveRowHeights(placed []placedCell) ([]float64, error) {
 	// Initialize with fixed heights.
 	for i, row := range t.rows {
 		heights[i] = row.Height
-	}
-
-	// In counting mode, gopdf has no active font so MeasureTextWidth would
-	// fail.  Use a one-line estimate so pagination is approximate but valid.
-	if t.doc.countingMode {
-		for i := range heights {
-			if heights[i] == 0 {
-				style := t.resolveStyle(Cell{}, t.rows[i].Background)
-				lh := t.lineHeight()
-				heights[i] = lh + style.Padding.Top + style.Padding.Bottom
-			}
-		}
-		return heights, nil
 	}
 
 	// Pass 1: cells with rowSpan == 1 drive individual row heights.
@@ -1361,9 +1333,6 @@ func (t *Table) rotatedLines(text string, contentX, contentY, cellH float64, sty
 // renderCellRotated draws a Rotate90 cell, line by line turned around the
 // start of its baseline.
 func (t *Table) renderCellRotated(text string, contentX, contentY, cellH float64, style CellStyle) error {
-	if t.doc.countingMode {
-		return nil
-	}
 	lines, err := t.rotatedLines(text, contentX, contentY, cellH, style)
 	if err != nil {
 		return err

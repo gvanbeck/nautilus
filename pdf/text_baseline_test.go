@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// WriteBaseline draws text on a baseline in the drawing pass (the content
-// stream grows) and does nothing in the counting pass.
+// WriteBaseline draws text on a baseline (the content stream grows), also
+// inside Build, whose counting pass draws on a scratch PDF.
 func TestWriteBaseline(t *testing.T) {
 	render := func(text string) []byte {
 		t.Helper()
@@ -35,8 +35,20 @@ func TestWriteBaseline(t *testing.T) {
 	}
 
 	doc, _ := New(Config{PageSize: PageSizeA4})
-	doc.countingMode = true
-	if err := doc.WriteBaseline("x", 0, 0); err != nil {
-		t.Errorf("counting pass: %v", err)
+	if err := doc.RegisterFont("regular", systemFont(t)); err != nil {
+		t.Fatal(err)
+	}
+	var errs []error
+	doc.Build(func() {
+		doc.AddPage()
+		if err := doc.SetFont("regular", 7); err != nil {
+			errs = append(errs, err)
+		}
+		if err := doc.WriteBaseline("x", 20, 800); err != nil {
+			errs = append(errs, err)
+		}
+	})
+	if len(errs) != 0 {
+		t.Errorf("Build: %v", errs)
 	}
 }

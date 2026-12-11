@@ -19,11 +19,7 @@ import (
 // Returns the X coordinate immediately after the last rendered element,
 // which can be used to continue writing on the same line.
 //
-// Returns x unchanged during the counting pass of Build.
 func (d *Document) WriteLine(text string, x, y float64) (float64, error) {
-	if d.countingMode {
-		return x, nil
-	}
 	segments := emoji.Split(text)
 	currentX := x
 
@@ -45,9 +41,8 @@ func (d *Document) WriteLine(text string, x, y float64) (float64, error) {
 
 // WriteBaseline draws text with its baseline at y, as reportlab's drawString
 // does; WriteLine takes the top of the line instead. Emoji are not resolved.
-// No-op during the counting pass of Build.
 func (d *Document) WriteBaseline(text string, x, y float64) error {
-	if d.countingMode || text == "" {
+	if text == "" {
 		return nil
 	}
 	d.pdf.SetX(x)
@@ -69,12 +64,7 @@ func (d *Document) WriteBaseline(text string, x, y float64) error {
 //
 // When maxWidth is 0 or negative, no wrapping is applied and the text is
 // rendered as-is (newlines still apply).
-//
-// Returns y unchanged during the counting pass of Build.
 func (d *Document) WriteText(text string, x, y, maxWidth float64) (float64, error) {
-	if d.countingMode {
-		return y, nil
-	}
 	// Honour explicit newlines first.
 	paragraphs := strings.Split(text, "\n")
 	currentY := y
@@ -249,9 +239,7 @@ func (d *Document) WrapLine(text string, maxWidth float64) ([]string, error) {
 // maxWidth using the current font.  Explicit newlines are counted as paragraph
 // breaks.  Returns at least 1 even for empty text.
 //
-// A font must be set before calling this method.  During the counting pass of
-// Build, wrapLine's MeasureTextWidth call is not guarded, so measureLines
-// should only be called during the rendering pass.
+// A font must be set before calling this method.
 func (d *Document) measureLines(text string, maxWidth float64) (int, error) {
 	if text == "" {
 		return 1, nil
@@ -281,11 +269,7 @@ func (d *Document) measureLines(text string, maxWidth float64) (int, error) {
 //	doc.WriteLineRTL(shaped, rightEdge, y)
 //
 // Returns the left-edge X of the rendered text.
-// Returns rightX unchanged during the counting pass of Build.
 func (d *Document) WriteLineRTL(text string, rightX, y float64) (float64, error) {
-	if d.countingMode {
-		return rightX, nil
-	}
 	w, err := d.MeasureText(text)
 	if err != nil {
 		return rightX, err
@@ -306,11 +290,7 @@ func (d *Document) WriteLineRTL(text string, rightX, y float64) (float64, error)
 // Explicit newline characters (\n) are treated as paragraph breaks.
 //
 // Returns the Y coordinate below the last rendered line.
-// Returns y unchanged during the counting pass of Build.
 func (d *Document) WriteTextRTL(text string, rightX, y, maxWidth float64) (float64, error) {
-	if d.countingMode {
-		return y, nil
-	}
 	currentY := y
 	for _, para := range strings.Split(text, "\n") {
 		// Shape Arabic in logical order first, then wrap by width.
@@ -364,6 +344,9 @@ func (d *Document) renderEmoji(cluster string, x, y float64) (float64, error) {
 	}
 
 	size := d.fontSize
+	if d.countingMode {
+		return x + size, nil // the counting pass embeds no images
+	}
 	err := d.pdf.Image(path, x, y, &gopdf.Rect{W: size, H: size})
 	if err != nil {
 		return x, fmt.Errorf("pdf: render emoji %q from %q: %w", cluster, path, err)

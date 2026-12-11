@@ -157,9 +157,8 @@ func TestDrawBorder_countingMode(t *testing.T) {
 		doc.AddPage()
 	})
 
-	// drawCalled should be true only for the rendering pass.
-	// The counting pass also triggers SetHeader, but DrawBorder must be a
-	// no-op there.  We simply verify no panic or error occurred.
+	// The counting pass also triggers the header, where DrawBorder is a
+	// no-op.  We simply verify no panic or error occurred.
 	_ = drawCalled
 }
 

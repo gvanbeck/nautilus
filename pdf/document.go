@@ -128,7 +128,7 @@ type Config struct {
 // total page count ("Page N of M"); otherwise call SetTotalPages upfront or
 // accept PageInfo.Total == 0 (unknown).
 type Document struct {
-	pdf              gopdf.GoPdf
+	pdf              *gopdf.GoPdf
 	resolver         emoji.Resolver
 	fontSize         float64
 	lineHeightFactor float64
@@ -144,7 +144,9 @@ type Document struct {
 	pageCount      int // number of AddPage calls so far
 	totalPages     int // pre-set or computed by Build
 	lastFooterPage int // page number for which footer was last rendered
-	countingMode   bool
+	// countingMode is set during the counting pass of Build, which lays
+	// the pages out on a scratch PDF: images are not embedded there.
+	countingMode bool
 
 	// font tracking – updated by SetFont so other packages can restore state
 	currentFont string
@@ -191,31 +193,30 @@ func New(cfg Config) (*Document, error) {
 		margins:          cfg.Margins,
 	}
 
-	d.pdf.Start(gopdf.Config{
-		PageSize: gopdf.Rect{
-			W: cfg.PageSize.Width,
-			H: cfg.PageSize.Height,
-		},
-	})
+	d.pdf = d.newPDF()
 	d.pdf.SetWriteWorkers(cfg.Workers)
 
 	return d, nil
+}
+
+// newPDF returns an empty gopdf document with the page size of d.
+func (d *Document) newPDF() *gopdf.GoPdf {
+	p := new(gopdf.GoPdf)
+	p.Start(gopdf.Config{
+		PageSize: gopdf.Rect{
+			W: d.pageSize.Width,
+			H: d.pageSize.Height,
+		},
+	})
+	return p
 }
 
 // AddPage appends a new page to the document and makes it the active page.
 //
 // If a footer callback is set, it is rendered on the previous page before
 // the new page is created.  If a header callback is set, it is rendered
-// immediately on the new page.
-//
-// In the counting pass of Build, AddPage only increments the internal page
-// counter; no PDF content is produced.
+// immediately on the new page.  This happens in both passes of Build.
 func (d *Document) AddPage() {
-	if d.countingMode {
-		d.pageCount++
-		return
-	}
-
 	// Render the footer for the page we are about to leave.
 	d.renderFooterIfNeeded()
 
@@ -299,9 +300,6 @@ func (d *Document) lineHeight() float64 {
 // SetTextColor sets the RGB colour used for subsequent text rendering.
 // Each component must be in the range [0, 255].
 func (d *Document) SetTextColor(r, g, b uint8) {
-	if d.countingMode {
-		return
-	}
 	d.pdf.SetTextColor(r, g, b)
 }
 
@@ -357,10 +355,10 @@ func (d *Document) pageInfo() PageInfo {
 }
 
 // renderFooterIfNeeded renders the footer for the current page if it has not
-// been rendered yet.  It is a no-op when no footer is set, during the counting
-// pass, or when no pages have been added.
+// been rendered yet.  It is a no-op when no footer is set or when no pages
+// have been added.
 func (d *Document) renderFooterIfNeeded() {
-	if d.countingMode || d.footer == nil || d.pageCount == 0 {
+	if d.footer == nil || d.pageCount == 0 {
 		return
 	}
 	if d.lastFooterPage >= d.pageCount {
