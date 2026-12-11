@@ -141,6 +141,12 @@ func (i *ImageObj) SetImagePath(path string) error {
 
 // SetImage set image
 func (i *ImageObj) SetImage(r io.Reader) error {
+	// A holder of this package has the data in memory already: using it
+	// saves a copy of every image. Nothing writes to it afterwards.
+	if ib, ok := r.(*imageBuff); ok {
+		i.rawImgReader = bytes.NewReader(ib.Bytes())
+		return nil
+	}
 
 	data, err := io.ReadAll(r)
 	if err != nil {

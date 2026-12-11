@@ -754,7 +754,7 @@ func (gp *GoPdf) Image(picPath string, x float64, y float64, rect *Rect) error {
 	rect = rect.UnitsToPoints(gp.config.Unit)
 	// A path already drawn is in the image cache under that path: drawing
 	// it again (a logo on every page, an emoji) no longer reads the file.
-	var imgh ImageHolder = pathImage(picPath)
+	var imgh ImageHolder = cachedImage(picPath)
 	if _, cached := gp.curr.imgIndexByID[picPath]; !cached {
 		var err error
 		if imgh, err = ImageHolderByPath(picPath); err != nil {

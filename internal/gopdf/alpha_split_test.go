@@ -132,6 +132,12 @@ func grayAlphaPNG(t testing.TB, w, h int) []byte {
 // rawPNG writes a PNG of 8-bit colour type ct around the given rows.
 func rawPNG(t testing.TB, w, h int, ct byte, rows []byte) []byte {
 	t.Helper()
+	return rawPNGLevel(t, w, h, ct, rows, 6)
+}
+
+// rawPNGLevel is rawPNG with the rows deflated at the given zlib level.
+func rawPNGLevel(t testing.TB, w, h int, ct byte, rows []byte, level int) []byte {
+	t.Helper()
 	var out bytes.Buffer
 	out.Write(pngMagicNumber)
 	chunk := func(typ string, data []byte) {
@@ -149,7 +155,7 @@ func rawPNG(t testing.TB, w, h int, ct byte, rows []byte) []byte {
 	ihdr[8], ihdr[9] = 8, ct
 	chunk("IHDR", ihdr)
 	var z bytes.Buffer
-	zw, _ := getZlibWriter(&z, 6)
+	zw, _ := getZlibWriter(&z, level)
 	zw.Write(rows)
 	zw.Close()
 	chunk("IDAT", z.Bytes())

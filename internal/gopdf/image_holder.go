@@ -80,10 +80,44 @@ func (i *imageBuff) ID() string {
 	return i.id
 }
 
-// pathImage stands for an image file that the document already holds under
-// its path; it is never read.
-type pathImage string
+// cachedImage stands for an image that the document already holds under this
+// ID (a path, or the md5 of the data); it is never read.
+type cachedImage string
 
-func (p pathImage) ID() string { return string(p) }
+func (p cachedImage) ID() string { return string(p) }
 
-func (p pathImage) Read([]byte) (int, error) { return 0, io.EOF }
+func (p cachedImage) Read([]byte) (int, error) { return 0, io.EOF }
+
+// bytesImage is image data drawn with ImageByBytes: the document's copy of
+// it and its ID, the md5 of the data.
+type bytesImage struct {
+	id   string
+	data []byte
+}
+
+// ImageByBytes draws the PNG or JPEG data b as ImageByHolder does with
+// ImageHolderByBytes(b). Data drawn before is recognised by comparing it with
+// the document's copy, much cheaper than hashing and copying it again on
+// every draw (a logo on every page, an image in every table cell); b may
+// change between calls.
+func (gp *GoPdf) ImageByBytes(b []byte, x float64, y float64, rect *Rect) error {
+	for _, c := range gp.curr.imgBytes[len(b)] {
+		if bytes.Equal(c.data, b) {
+			if _, ok := gp.curr.imgIndexByID[c.id]; ok {
+				return gp.ImageByHolder(cachedImage(c.id), x, y, rect)
+			}
+		}
+	}
+	h, err := newImageBuff(b)
+	if err != nil {
+		return err
+	}
+	if err := gp.ImageByHolder(h, x, y, rect); err != nil {
+		return err
+	}
+	if gp.curr.imgBytes == nil {
+		gp.curr.imgBytes = map[int][]bytesImage{}
+	}
+	gp.curr.imgBytes[len(b)] = append(gp.curr.imgBytes[len(b)], bytesImage{id: h.id, data: h.Bytes()})
+	return nil
+}

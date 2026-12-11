@@ -32,6 +32,8 @@ type Current struct {
 	ImgCaches map[int]ImageCache
 	// imgIndexByID finds an ImgCaches entry by its Path (the holder's ID).
 	imgIndexByID map[string]int
+	// imgBytes holds the data drawn with ImageByBytes, by its length.
+	imgBytes map[int][]bytesImage
 
 	//text color mode
 	txtColorMode string //color, gray

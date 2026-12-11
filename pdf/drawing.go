@@ -1,7 +1,6 @@
 package pdf
 
 import (
-	"fmt"
 	"math"
 
 	"github.com/gvanbeck/nautilus/internal/gopdf"
@@ -118,11 +117,7 @@ func (d *Document) DrawImageBytes(b []byte, x, y, width, height float64) error {
 	if d.countingMode {
 		return nil
 	}
-	h, err := gopdf.ImageHolderByBytes(b)
-	if err != nil {
-		return fmt.Errorf("pdf: image: %w", err)
-	}
-	return d.pdf.ImageByHolder(h, x, y, &gopdf.Rect{W: width, H: height})
+	return d.pdf.ImageByBytes(b, x, y, &gopdf.Rect{W: width, H: height})
 }
 
 // toGopdfPoints converts []pdf.Point to []gopdf.Point.
