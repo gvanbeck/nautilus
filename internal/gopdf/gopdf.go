@@ -13,6 +13,7 @@ import (
 	"log"
 	"math"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -107,6 +108,10 @@ type GoPdf struct {
 
 	//placeholder text
 	placeHolderTexts map[string]([]placeHolderTextInfo)
+
+	// workers caps the goroutines that serialize objects in compilePdf;
+	// 0 means runtime.GOMAXPROCS(0). See SetWriteWorkers.
+	workers int
 }
 
 type DrawableRectOptions struct {
@@ -1012,7 +1017,11 @@ func (gp *GoPdf) SetCharSpacing(charSpacing float64) error {
 
 // WritePdf : write pdf file
 func (gp *GoPdf) WritePdf(pdfPath string) error {
-	return os.WriteFile(pdfPath, gp.GetBytesPdf(), 0644)
+	b, err := gp.GetBytesPdfReturnErr()
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(pdfPath, b, 0644)
 }
 
 // WriteTo implements the io.WriterTo interface and can
@@ -1044,35 +1053,94 @@ func (gp *GoPdf) Close() error {
 	return nil
 }
 
+// compilePdf writes the document to w. The costly objects are serialized on
+// worker goroutines (see objectPipeline); the objects still reach w one by
+// one in order, so the output is the same for any number of workers. An
+// error from an object or from w stops the write and is returned.
 func (gp *GoPdf) compilePdf(w io.Writer) (n int64, err error) {
 	gp.prepare()
 	err = gp.Close()
 	if err != nil {
 		return 0, err
 	}
+	// Small writes go straight to w otherwise: a system call each for a file.
+	var bw *bufio.Writer
+	if _, inMemory := w.(*bytes.Buffer); !inMemory {
+		bw = bufio.NewWriterSize(w, 64<<10)
+		w = bw
+	}
 	max := len(gp.pdfObjs)
 	writer := newCountingWriter(w)
 	fmt.Fprint(writer, "%PDF-1.7\n%����\n\n")
 	linelens := make([]int64, max)
-	i := 0
 
-	for i < max {
-		objID := i + 1
-		linelens[i] = writer.offset
-		pdfObj := gp.pdfObjs[i]
-		fmt.Fprintf(writer, "%d 0 obj\n", objID)
-		pdfObj.write(writer, objID)
-		io.WriteString(writer, "endobj\n\n")
-		i++
+	if err := gp.writeObjects(writer, linelens); err != nil {
+		return writer.offset, err
 	}
-	gp.xref(writer, writer.offset, linelens, i)
+	gp.xref(writer, writer.offset, linelens, max)
+	if writer.err != nil {
+		return writer.offset, writer.err
+	}
+	if bw != nil {
+		if err := bw.Flush(); err != nil {
+			return writer.offset, err
+		}
+	}
 	return writer.offset, nil
+}
+
+// writeObjects writes every object as "<id> 0 obj ... endobj" and records
+// where each one starts in offsets.
+func (gp *GoPdf) writeObjects(writer *countingWriter, offsets []int64) error {
+	pipe := startObjectPipeline(gp.pdfObjs, gp.writeWorkers())
+	defer pipe.close()
+
+	var head []byte
+	for i, pdfObj := range gp.pdfObjs {
+		objID := i + 1
+		offsets[i] = writer.offset
+		head = strconv.AppendInt(head[:0], int64(objID), 10)
+		head = append(head, " 0 obj\n"...)
+		writer.Write(head)
+		if out, ok := pipe.take(i); ok {
+			if out.err != nil {
+				out.release()
+				return out.err
+			}
+			writer.Write(out.buf.Bytes())
+			out.release()
+		} else if err := pdfObj.write(writer, objID); err != nil {
+			return err
+		}
+		io.WriteString(writer, "endobj\n\n")
+		if writer.err != nil {
+			return writer.err
+		}
+	}
+	return nil
+}
+
+// SetWriteWorkers sets how many goroutines may serialize page contents and
+// fonts while the PDF is written: n <= 0 uses runtime.GOMAXPROCS(0) (the
+// default), 1 writes everything on the calling goroutine.
+func (gp *GoPdf) SetWriteWorkers(n int) {
+	gp.workers = n
+}
+
+func (gp *GoPdf) writeWorkers() int {
+	if gp.workers > 0 {
+		return gp.workers
+	}
+	return runtime.GOMAXPROCS(0)
 }
 
 type (
 	countingWriter struct {
 		offset int64
 		writer io.Writer
+		// err is the first error from writer; object writers often drop the
+		// error of a single write, so it is kept here and checked per object.
+		err error
 	}
 )
 
@@ -1081,8 +1149,12 @@ func newCountingWriter(w io.Writer) *countingWriter {
 }
 
 func (cw *countingWriter) Write(b []byte) (int, error) {
+	if cw.err != nil {
+		return 0, cw.err
+	}
 	n, err := cw.writer.Write(b)
 	cw.offset += int64(n)
+	cw.err = err
 	return n, err
 }
 
@@ -2244,9 +2316,11 @@ func (gp *GoPdf) protection() *PDFProtection {
 	return gp.pdfProtection
 }
 
+// prepare fills in the page tree and the references between objects. It
+// rebuilds them from scratch, so a document can be written more than once.
 func (gp *GoPdf) prepare() {
 
-	if gp.isUseProtection() {
+	if gp.isUseProtection() && gp.encryptionObjID == 0 {
 		encObj := gp.pdfProtection.encryptionObj()
 		gp.addObj(encObj)
 	}
@@ -2259,18 +2333,29 @@ func (gp *GoPdf) prepare() {
 	if gp.indexOfPagesObj != -1 {
 		indexCurrPage := -1
 		pagesObj := gp.pdfObjs[gp.indexOfPagesObj].(*PagesObj)
+		pagesObj.PageCount = 0
+		for _, obj := range gp.pdfObjs {
+			if page, ok := obj.(*PageObj); ok {
+				page.Contents = ""
+			}
+		}
+		// One builder for all pages: appending to the string page by page
+		// was quadratic in the number of pages.
+		var kids strings.Builder
 		i := 0 //gp.indexOfFirstPageObj
 		max := len(gp.pdfObjs)
 		for i < max {
 			objtype := gp.pdfObjs[i].getType()
 			switch objtype {
 			case "Page":
-				pagesObj.Kids = fmt.Sprintf("%s %d 0 R ", pagesObj.Kids, i+1)
+				kids.WriteByte(' ')
+				kids.WriteString(strconv.Itoa(i + 1))
+				kids.WriteString(" 0 R ")
 				pagesObj.PageCount++
 				indexCurrPage = i
 			case "Content":
 				if indexCurrPage != -1 {
-					gp.pdfObjs[indexCurrPage].(*PageObj).Contents = fmt.Sprintf("%s %d 0 R ", gp.pdfObjs[indexCurrPage].(*PageObj).Contents, i+1)
+					gp.pdfObjs[indexCurrPage].(*PageObj).Contents += " " + strconv.Itoa(i+1) + " 0 R "
 				}
 			case "Font":
 				tmpfont := gp.pdfObjs[i].(*FontObj)
@@ -2292,6 +2377,7 @@ func (gp *GoPdf) prepare() {
 			}
 			i++
 		}
+		pagesObj.Kids = kids.String()
 	}
 }
 
