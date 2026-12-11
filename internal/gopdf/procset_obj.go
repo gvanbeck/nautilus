@@ -1,6 +1,7 @@
 package gopdf
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 )
@@ -23,10 +24,13 @@ func (pr *ProcSetObj) init(funcGetRoot func() *GoPdf) {
 }
 
 func (pr *ProcSetObj) write(w io.Writer, objID int) error {
-	content := "<<\n"
-	content += "\t/ProcSet [/PDF /Text /ImageB /ImageC /ImageI]\n"
+	// One buffer: concatenating strings per entry was quadratic in the
+	// number of images and fonts, every one of which has an entry here.
+	var b bytes.Buffer
+	b.WriteString("<<\n")
+	b.WriteString("\t/ProcSet [/PDF /Text /ImageB /ImageC /ImageI]\n")
 
-	fonts := "\t/Font <<\n"
+	b.WriteString("\t/Font <<\n")
 	drawn := pr.getRoot().drawnFonts
 	for _, relate := range pr.Relates {
 		// A font that was set (to measure with) but never drew text is
@@ -34,47 +38,36 @@ func (pr *ProcSetObj) write(w io.Writer, objID int) error {
 		if !drawn[relate.CountOfFont+1] {
 			continue
 		}
-		fonts += fmt.Sprintf("\t\t/F%d %d 0 R\n", relate.CountOfFont+1, relate.IndexOfObj+1)
+		fmt.Fprintf(&b, "\t\t/F%d %d 0 R\n", relate.CountOfFont+1, relate.IndexOfObj+1)
 	}
-	fonts += "\t>>\n"
+	b.WriteString("\t>>\n")
 
-	content += fonts
-
-	colorSpaces := "\t/ColorSpace <<\n"
+	b.WriteString("\t/ColorSpace <<\n")
 	for _, relate := range pr.RelateColorSpaces {
-		colorSpaces += fmt.Sprintf("\t\t/CS%d %d 0 R\n", relate.CountOfColorSpace+1, relate.IndexOfObj+1)
+		fmt.Fprintf(&b, "\t\t/CS%d %d 0 R\n", relate.CountOfColorSpace+1, relate.IndexOfObj+1)
 	}
-	colorSpaces += "\t>>\n"
+	b.WriteString("\t>>\n")
 
-	content += colorSpaces
-
-	xobjects := "\t/XObject <<\n"
+	b.WriteString("\t/XObject <<\n")
 	for _, XObject := range pr.RelateXobjs {
-		xobjects += fmt.Sprintf("\t\t/I%d %d 0 R\n", XObject.IndexOfObj+1, XObject.IndexOfObj+1)
+		fmt.Fprintf(&b, "\t\t/I%d %d 0 R\n", XObject.IndexOfObj+1, XObject.IndexOfObj+1)
 	}
 	// Write imported template name and their ids
 	for tplName, objID := range pr.ImportedTemplateIds {
-		xobjects += fmt.Sprintf("\t\t%s %d 0 R\n", tplName, objID)
+		fmt.Fprintf(&b, "\t\t%s %d 0 R\n", tplName, objID)
 	}
-	xobjects += "\t>>\n"
+	b.WriteString("\t>>\n")
 
-	content += xobjects
-
-	extGStates := "\t/ExtGState <<\n"
+	b.WriteString("\t/ExtGState <<\n")
 	for _, extGState := range pr.ExtGStates {
-		extGStates += fmt.Sprintf("\t\t/GS%d %d 0 R\n", extGState.Index+1, extGState.Index+1)
+		fmt.Fprintf(&b, "\t\t/GS%d %d 0 R\n", extGState.Index+1, extGState.Index+1)
 	}
-	extGStates += "\t>>\n"
+	b.WriteString("\t>>\n")
 
-	content += extGStates
+	b.WriteString(">>\n")
 
-	content += ">>\n"
-
-	if _, err := io.WriteString(w, content); err != nil {
-		return err
-	}
-
-	return nil
+	_, err := b.WriteTo(w)
+	return err
 }
 
 func (pr *ProcSetObj) getType() string {
