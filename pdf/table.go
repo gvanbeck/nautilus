@@ -240,6 +240,13 @@ type TableConfig struct {
 	// (font size × LineHeightFactor).
 	LineHeight float64
 
+	// FontSizeBaseline puts the first baseline of cell text one font size
+	// below the top of the text, as a ReportLab Paragraph does by default
+	// (rl_config.paraFontSizeHeightOffset), instead of the font's typographic
+	// ascent below it.  Row heights do not change; the text moves down by
+	// font size minus ascent.  Rotate90 cells keep the ascent.
+	FontSizeBaseline bool
+
 	// PageBottom is the lowest Y coordinate content may occupy before the
 	// table flows to the next page.  Typically doc.PageHeight() - bottomMargin.
 	// Defaults to doc.PageHeight() - 60 when 0.
@@ -1166,6 +1173,8 @@ func (t *Table) renderCellText(text string, contentX, contentY, contentW, cellH 
 		innerH := cellH - style.Padding.Top - style.Padding.Bottom
 		startY = contentY + innerH - totalH
 	}
+	_, fs := t.effectiveFont(style)
+	startY += t.baselineShift(fs)
 
 	// ── Render each line with horizontal alignment ────────────────────────
 	for _, line := range lines {
@@ -1229,6 +1238,16 @@ func (t *Table) underlineRun(run spanRun, x, endX, y, fs float64, style CellStyl
 		col = *style.TextColor
 	}
 	t.doc.DrawLine(x, y+fs, endX, y+fs, 0.5, col)
+}
+
+// baselineShift is how far cell text in the active font of size fs moves down
+// with FontSizeBaseline: the font size minus the typographic ascent at which
+// WriteLine puts the baseline; 0 without it.
+func (t *Table) baselineShift(fs float64) float64 {
+	if !t.cfg.FontSizeBaseline {
+		return 0
+	}
+	return fs - t.doc.pdf.TypoAscender()
 }
 
 // lineHeight is the distance between two lines of cell text: the table's
@@ -1720,12 +1739,13 @@ func (t *Table) renderCellSpans(spans []RichSpan, contentX, contentY, contentW, 
 				t.doc.SetTextColor(0, 0, 0)
 			}
 
-			endX, err := t.doc.WriteLine(run.text, lineX, startY)
+			runY := startY + t.baselineShift(defSize)
+			endX, err := t.doc.WriteLine(run.text, lineX, runY)
 			if err != nil {
 				return err
 			}
 			if run.underline || style.Underline {
-				t.underlineRun(run, lineX, endX, startY, defSize, style)
+				t.underlineRun(run, lineX, endX, runY, defSize, style)
 			}
 			lineX = endX
 		}

@@ -52,6 +52,31 @@ func TestRotatedLines(t *testing.T) {
 	}
 }
 
+// TableConfig.FontSizeBaseline puts the first baseline one font size below the
+// top of the text instead of the typographic ascent: horizontal lines shift
+// down by the difference; a Rotate90 line keeps the ascent.
+func TestFontSizeBaseline(t *testing.T) {
+	doc := spanDoc(t)
+	st := CellStyle{FontName: "regular", FontSize: 10}
+	plain := doc.NewTable(TableConfig{ColWidths: []float64{60}, DefaultCellStyle: st})
+	rl := doc.NewTable(TableConfig{ColWidths: []float64{60}, DefaultCellStyle: st, FontSizeBaseline: true})
+	if err := doc.SetFont("regular", 10); err != nil {
+		t.Fatal(err)
+	}
+	ascent := doc.pdf.TypoAscender()
+	if s := plain.baselineShift(10); s != 0 {
+		t.Errorf("shift without FontSizeBaseline = %v, want 0", s)
+	}
+	if s := rl.baselineShift(10); math.Abs(s-(10-ascent)) > 1e-9 || s <= 0 {
+		t.Errorf("shift = %v, want 10 - ascent %v", s, ascent)
+	}
+	rot := CellStyle{Rotate90: true, VAlign: VAlignBottom, FontName: "regular", FontSize: 10}
+	lines, err := rl.rotatedLines("aaa", 100, 10, 50, rot)
+	if err != nil || len(lines) != 1 || math.Abs(lines[0].x-(100+ascent)) > 1e-9 {
+		t.Errorf("rotated line = %+v %v, want x at 100 + ascent", lines, err)
+	}
+}
+
 // A table with a Rotate90 cell draws without error.
 func TestDraw_rotate90(t *testing.T) {
 	doc := spanDoc(t)
