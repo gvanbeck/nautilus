@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"unicode/utf8"
 
 	"github.com/gvanbeck/nautilus/internal/gopdf/fontmaker/core"
 )
@@ -25,7 +26,6 @@ type SubsetFontObj struct {
 	ttfFontOption         TtfOption
 	funcKernOverride      FuncKernOverride
 	funcGetRoot           func() *GoPdf
-	addCharsBuff          []rune
 }
 
 func (s *SubsetFontObj) init(funcGetRoot func() *GoPdf) {
@@ -135,10 +135,8 @@ func (s *SubsetFontObj) SetTTFData(data []byte) error {
 
 // AddChars add char to map CharacterToGlyphIndex
 func (s *SubsetFontObj) AddChars(txt string) (string, error) {
-	s.addCharsBuff = s.addCharsBuff[:0]
 	for _, runeValue := range txt {
 		if s.CharacterToGlyphIndex.KeyExists(runeValue) {
-			s.addCharsBuff = append(s.addCharsBuff, runeValue)
 			continue
 		}
 		glyphIndex, err := s.CharCodeToGlyphIndex(runeValue)
@@ -156,15 +154,19 @@ func (s *SubsetFontObj) AddChars(txt string) (string, error) {
 			// stringWidth("A中B") - stringWidth("AB") == defaultWidth*0.001*size.
 			// See VENDOR.md.
 			s.CharacterToGlyphIndex.Set(runeValue, 0)
-			s.addCharsBuff = append(s.addCharsBuff, runeValue)
 			continue
 		} else if err != nil {
 			return "", err
 		}
 		s.CharacterToGlyphIndex.Set(runeValue, glyphIndex) // [runeValue] = glyphIndex
-		s.addCharsBuff = append(s.addCharsBuff, runeValue)
 	}
-	return string(s.addCharsBuff), nil
+	// No rune is substituted, so the text comes back as it is; rebuilding it
+	// rune by rune cost an allocation per measured word. Only invalid UTF-8
+	// changes: every bad byte becomes U+FFFD, as when ranging over it.
+	if utf8.ValidString(txt) {
+		return txt, nil
+	}
+	return string([]rune(txt)), nil
 }
 
 /*

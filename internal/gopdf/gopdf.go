@@ -1534,7 +1534,7 @@ func (gp *GoPdf) FillInPlaceHoldText(placeHolderName string, text string, align 
 		if err != nil {
 			return err
 		}
-		width := pointsToUnits(gp.config, textWidthPdfUnit)
+		width := pointsToUnits(&gp.config, textWidthPdfUnit)
 
 		if align == Right {
 			diff := info.placeHolderWidth - width
@@ -1990,7 +1990,7 @@ func (gp *GoPdf) MeasureTextWidth(text string) (float64, error) {
 	if err != nil {
 		return 0, err
 	}
-	return pointsToUnits(gp.config, textWidthPdfUnit), nil
+	return pointsToUnits(&gp.config, textWidthPdfUnit), nil
 }
 
 // MeasureCellHeightByText : measure Height of cell by text (use current font)
@@ -2005,7 +2005,7 @@ func (gp *GoPdf) MeasureCellHeightByText(text string) (float64, error) {
 	if err != nil {
 		return 0, err
 	}
-	return pointsToUnits(gp.config, cellHeightPdfUnit), nil
+	return pointsToUnits(&gp.config, cellHeightPdfUnit), nil
 }
 
 // Curve Draws a Bézier curve (the Bézier curve is tangent to the line between the control points at either end of the curve)
@@ -2053,7 +2053,7 @@ func (gp *GoPdf) TypoAscender() float64 {
 	if f == nil {
 		return 0
 	}
-	return pointsToUnits(gp.config, convertTypoUnit(float64(f.ttfp.TypoAscender()), f.ttfp.UnitsPerEm(), gp.curr.FontSize))
+	return pointsToUnits(&gp.config, convertTypoUnit(float64(f.ttfp.TypoAscender()), f.ttfp.UnitsPerEm(), gp.curr.FontSize))
 }
 
 // RotateReset reset rotate
@@ -2258,8 +2258,8 @@ func (gp *GoPdf) init(importer ...*gofpdi.Importer) {
 	gp.compressLevel = zlib.DefaultCompression
 
 	// change the unit type
-	gp.config.PageSize = *gp.config.PageSize.unitsToPoints(gp.config)
-	gp.config.TrimBox = *gp.config.TrimBox.unitsToPoints(gp.config)
+	gp.config.PageSize = *gp.config.PageSize.unitsToPoints(&gp.config)
+	gp.config.TrimBox = *gp.config.TrimBox.unitsToPoints(&gp.config)
 
 	// init gofpdi free pdf document importer
 	gp.fpdi = importerOrDefault(importer...)
@@ -2280,22 +2280,22 @@ func (gp *GoPdf) resetCurrXY() {
 
 // UnitsToPoints converts the units to the documents unit type
 func (gp *GoPdf) UnitsToPoints(u float64) float64 {
-	return unitsToPoints(gp.config, u)
+	return unitsToPoints(&gp.config, u)
 }
 
 // UnitsToPointsVar converts the units to the documents unit type for all variables passed in
 func (gp *GoPdf) UnitsToPointsVar(u ...*float64) {
-	unitsToPointsVar(gp.config, u...)
+	unitsToPointsVar(&gp.config, u...)
 }
 
 // PointsToUnits converts the points to the documents unit type
 func (gp *GoPdf) PointsToUnits(u float64) float64 {
-	return pointsToUnits(gp.config, u)
+	return pointsToUnits(&gp.config, u)
 }
 
 // PointsToUnitsVar converts the points to the documents unit type for all variables passed in
 func (gp *GoPdf) PointsToUnitsVar(u ...*float64) {
-	pointsToUnitsVar(gp.config, u...)
+	pointsToUnitsVar(&gp.config, u...)
 }
 
 func (gp *GoPdf) isUseProtection() bool {

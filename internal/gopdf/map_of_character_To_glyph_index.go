@@ -3,8 +3,12 @@ package gopdf
 // MapOfCharacterToGlyphIndex map of CharacterToGlyphIndex
 type MapOfCharacterToGlyphIndex struct {
 	keyIndexs map[rune]int //for search index in keys
-	Keys      []rune
-	Vals      []uint
+	// latin1 holds the index into Keys plus one of each rune below 256,
+	// which most text consists of, so measuring it skips the map; 0 means
+	// absent. It always agrees with keyIndexs.
+	latin1 [256]int32
+	Keys   []rune
+	Vals   []uint
 }
 
 // NewMapOfCharacterToGlyphIndex new CharacterToGlyphIndex
@@ -21,14 +25,15 @@ func (m *MapOfCharacterToGlyphIndex) KeyExists(k rune) bool {
 			return true
 		}
 	}*/
-	if _, ok := m.keyIndexs[k]; ok {
-		return true
-	}
-	return false
+	_, ok := m.Index(k)
+	return ok
 }
 
 // Set set key and value to map
 func (m *MapOfCharacterToGlyphIndex) Set(k rune, v uint) {
+	if k >= 0 && k < 256 {
+		m.latin1[k] = int32(len(m.Keys) + 1)
+	}
 	m.keyIndexs[k] = len(m.Keys)
 	m.Keys = append(m.Keys, k)
 	m.Vals = append(m.Vals, v)
@@ -41,6 +46,12 @@ func (m *MapOfCharacterToGlyphIndex) Index(k rune) (int, bool) {
 			return i, true
 		}
 	}*/
+	if k >= 0 && k < 256 {
+		if i := m.latin1[k]; i != 0 {
+			return int(i - 1), true
+		}
+		return -1, false
+	}
 	if index, ok := m.keyIndexs[k]; ok {
 		return index, true
 	}
