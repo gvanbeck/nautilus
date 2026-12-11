@@ -2640,21 +2640,13 @@ func (gp *GoPdf) DrawOnPage(n int) error {
 	return nil
 }
 
-// SetPage set current page
+// SetPage set current page: as DrawOnPage. Counting content streams, as it
+// did, missed pages without one.
 func (gp *GoPdf) SetPage(pageno int) error {
-	var pageIndex int
-	for i := 0; i < len(gp.pdfObjs); i++ {
-		switch gp.pdfObjs[i].(type) {
-		case *ContentObj:
-			pageIndex += 1
-			if pageIndex == pageno {
-				gp.indexOfContent = i
-				return nil
-			}
-		}
+	if err := gp.DrawOnPage(pageno); err != nil {
+		return errors.New("invalid page number")
 	}
-
-	return errors.New("invalid page number")
+	return nil
 }
 
 func (gp *GoPdf) SetColorSpace(name string) error {
