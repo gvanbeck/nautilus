@@ -114,6 +114,11 @@ type GoPdf struct {
 	// did.
 	fonts map[fontKey]*SubsetFontObj
 
+	// pageObjs holds the index of every page object, in page order, and
+	// contentOfPage the index of the content stream of a page object.
+	pageObjs      []int
+	contentOfPage map[int]int
+
 	// workers caps the goroutines that serialize objects in compilePdf;
 	// 0 means runtime.GOMAXPROCS(0). See SetWriteWorkers.
 	workers int
@@ -854,6 +859,7 @@ func (gp *GoPdf) AddPageWithOption(opt PageOption) {
 		gp.indexOfFirstPageObj = index
 	}
 	gp.curr.IndexOfPageObj = index
+	gp.pageObjs = append(gp.pageObjs, index)
 
 	gp.numOfPagesObj++
 
@@ -2266,6 +2272,8 @@ func (gp *GoPdf) init(importer ...*gofpdi.Importer) {
 	gp.curr.ImgCaches = make(map[int]ImageCache) //= *new([]ImageCache)
 	gp.curr.imgIndexByID = make(map[string]int)
 	gp.fonts = make(map[fontKey]*SubsetFontObj)
+	gp.pageObjs = nil
+	gp.contentOfPage = make(map[int]int)
 	gp.curr.sMasksMap = NewSMaskMap()
 	gp.curr.extGStatesMap = NewExtGStatesMap()
 	gp.curr.transparencyMap = NewTransparencyMap()
@@ -2358,7 +2366,6 @@ func (gp *GoPdf) prepare() {
 	}
 
 	if gp.indexOfPagesObj != -1 {
-		indexCurrPage := -1
 		pagesObj := gp.pdfObjs[gp.indexOfPagesObj].(*PagesObj)
 		pagesObj.PageCount = 0
 		for _, obj := range gp.pdfObjs {
@@ -2379,10 +2386,11 @@ func (gp *GoPdf) prepare() {
 				kids.WriteString(strconv.Itoa(i + 1))
 				kids.WriteString(" 0 R ")
 				pagesObj.PageCount++
-				indexCurrPage = i
 			case "Content":
-				if indexCurrPage != -1 {
-					gp.pdfObjs[indexCurrPage].(*PageObj).Contents += " " + strconv.Itoa(i+1) + " 0 R "
+				// The page the stream was made for; for every stream but
+				// those of DrawOnPage, the page before it.
+				if page := gp.pdfObjs[i].(*ContentObj).page; page >= 0 {
+					gp.pdfObjs[page].(*PageObj).Contents += " " + strconv.Itoa(i+1) + " 0 R "
 				}
 			case "Font":
 				tmpfont := gp.pdfObjs[i].(*FontObj)
@@ -2492,7 +2500,11 @@ func (gp *GoPdf) getContent() *ContentObj {
 		content.init(func() *GoPdf {
 			return gp
 		})
+		content.page = gp.curr.IndexOfPageObj
 		gp.indexOfContent = gp.addObj(content)
+		if content.page >= 0 {
+			gp.contentOfPage[content.page] = gp.indexOfContent
+		}
 	} else {
 		content = gp.pdfObjs[gp.indexOfContent].(*ContentObj)
 	}
@@ -2599,6 +2611,33 @@ func (gp *GoPdf) IsCurrFontContainGlyph(r rune) (bool, error) {
 	}
 
 	return true, nil
+}
+
+// DrawOnPage makes page n (from 1) the page that drawing goes to, also one
+// before the last: what is drawn is added on top of what the page holds, in
+// a content stream of its own when the page has none yet. Call it with the
+// last page to go on drawing there.
+func (gp *GoPdf) DrawOnPage(n int) error {
+	if n < 1 || n > len(gp.pageObjs) {
+		return fmt.Errorf("page %d of %d", n, len(gp.pageObjs))
+	}
+	index := gp.pageObjs[n-1]
+	page := gp.pdfObjs[index].(*PageObj)
+	if !page.pageOption.isEmpty() {
+		gp.curr.pageSize = page.pageOption.PageSize
+		if page.pageOption.isTrimBoxSet() {
+			gp.curr.trimBox = page.pageOption.TrimBox
+		}
+	} else {
+		gp.curr.pageSize = &gp.config.PageSize
+		gp.curr.trimBox = &gp.config.TrimBox
+	}
+	gp.curr.IndexOfPageObj = index
+	gp.indexOfContent = -1
+	if content, ok := gp.contentOfPage[index]; ok {
+		gp.indexOfContent = content
+	}
+	return nil
 }
 
 // SetPage set current page

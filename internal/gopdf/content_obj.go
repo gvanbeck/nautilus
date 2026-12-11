@@ -12,6 +12,10 @@ type ContentObj struct { //impl IObj
 	listCache listCacheContent
 	//text bytes.Buffer
 	getRoot func() *GoPdf
+	// page is the index of the page object this stream draws on, -1 for
+	// none: a stream made for an earlier page (DrawOnPage) comes after
+	// the pages that follow it.
+	page int
 }
 
 func (c *ContentObj) protection() *PDFProtection {
