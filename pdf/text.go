@@ -102,11 +102,55 @@ func (d *Document) measureWord(word string) (float64, error) {
 			total += w
 		case emoji.KindEmoji:
 			// Emoji are rendered as squares sized to the current font size.
-			total += d.fontSize
+			if d.resolver == nil {
+				total += d.fontSize
+				continue
+			}
+			for _, p := range d.emojiPieces(seg.Value) {
+				if p.path != "" || p.skip {
+					total += d.fontSize
+					continue
+				}
+				w, err := d.pdf.MeasureTextWidth(p.text)
+				if err != nil {
+					return 0, fmt.Errorf("pdf: measure word %q: %w", word, err)
+				}
+				total += w
+			}
 		}
 	}
 
 	return total, nil
+}
+
+// emojiPiece is part of an emoji cluster as it is drawn: an image (path),
+// text, or nothing (skip: an emoji without an image, measured as a square).
+type emojiPiece struct {
+	text, path string
+	skip       bool
+}
+
+// emojiPieces: a cluster the resolver knows is one image; an unknown ZWJ
+// sequence is its parts, each resolved on its own, with the joiner as text
+// between them (as a renderer whose set has no ZWJ sequences, e.g. emojipy);
+// any other unknown cluster is skipped.
+func (d *Document) emojiPieces(cluster string) []emojiPiece {
+	if p, ok := d.resolver.Resolve(cluster); ok {
+		return []emojiPiece{{text: cluster, path: p}}
+	}
+	if !strings.Contains(cluster, "\u200d") {
+		return []emojiPiece{{text: cluster, skip: true}}
+	}
+	var out []emojiPiece
+	for i, part := range strings.Split(cluster, "\u200d") {
+		if i > 0 {
+			out = append(out, emojiPiece{text: "\u200d"})
+		}
+		if part != "" {
+			out = append(out, d.emojiPieces(part)...)
+		}
+	}
+	return out
 }
 
 // isBreakSpace reports whether r separates words for wrapping: Unicode
@@ -384,19 +428,24 @@ func (d *Document) renderEmoji(cluster string, x, y float64) (float64, error) {
 		return x, nil
 	}
 
-	path, found := d.resolver.Resolve(cluster)
-	if !found {
-		return x, nil
-	}
-
 	size := d.fontSize
-	if d.countingMode {
-		return x + size, nil // the counting pass embeds no images
+	for _, p := range d.emojiPieces(cluster) {
+		if p.skip {
+			continue
+		}
+		if p.path == "" {
+			var err error
+			if x, err = d.renderText(p.text, x, y); err != nil {
+				return x, err
+			}
+			continue
+		}
+		if !d.countingMode { // the counting pass embeds no images
+			if err := d.pdf.Image(p.path, x, y, &gopdf.Rect{W: size, H: size}); err != nil {
+				return x, fmt.Errorf("pdf: render emoji %q from %q: %w", p.text, p.path, err)
+			}
+		}
+		x += size
 	}
-	err := d.pdf.Image(path, x, y, &gopdf.Rect{W: size, H: size})
-	if err != nil {
-		return x, fmt.Errorf("pdf: render emoji %q from %q: %w", cluster, path, err)
-	}
-
-	return x + size, nil
+	return x, nil
 }
