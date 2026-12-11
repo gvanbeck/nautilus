@@ -641,11 +641,37 @@ doc.SetFooter(func(d *pdf.Document, info pdf.PageInfo) {
 doc.SetTotalPages(10)
 ```
 
+### "Pagina N van M" in één fase
+
+`SetPageOverlay` registreert een callback die op elke pagina tekent wanneer het
+document weggeschreven wordt (`Save`, `Output`), zodra het totale aantal pagina's
+gekend is. De inhoud wordt één keer opgemaakt; wat de callback tekent, ligt
+bovenop de pagina.
+
+```go
+doc.SetPageOverlay(func(d *pdf.Document, info pdf.PageInfo) {
+    d.SetFont("regular", 8)
+    label := fmt.Sprintf("Pagina %d van %d", info.Number, info.Total)
+    w, _ := d.MeasureText(label)
+    d.WriteLine(label, d.ContentRightX()-w, d.PageHeight()-20)
+})
+
+doc.AddPage()
+// … inhoud …
+doc.Save("rapport.pdf") // tekent "Pagina N van M" op elke pagina
+```
+
+De callback loopt na de opmaak: toestand van tijdens het opmaken van een pagina
+(bv. een hoofdstuktitel) moet de aanroeper zelf per pagina bijhouden. Gebruik
+`Build` wanneer de voettekst die tijdens de opmaak nodig heeft.
+
 ### Tweefasige Build
 
 Gebruik `Build` wanneer voetteksten het totale aantal pagina's moeten weergeven maar het
 aantal niet van tevoren bekend is. Build voert de callback tweemaal uit: eerst om pagina's
-te tellen, dan om te renderen met het totaal beschikbaar.
+te tellen, dan om te renderen met het totaal beschikbaar. `SetPageOverlay` geeft het
+totaal in één fase en is goedkoper wanneer de voettekst geen toestand uit de opmaak nodig
+heeft.
 
 ```go
 doc.SetFooter(func(d *pdf.Document, info pdf.PageInfo) {

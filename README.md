@@ -671,11 +671,36 @@ doc.SetFooter(func(d *pdf.Document, info pdf.PageInfo) {
 doc.SetTotalPages(10)
 ```
 
+### "Page N of M" in one pass
+
+`SetPageOverlay` registers a callback that draws on every page when the
+document is written (`Save`, `Output`), once the total page count is known.
+The content is laid out once; what the callback draws lies on top of the page.
+
+```go
+doc.SetPageOverlay(func(d *pdf.Document, info pdf.PageInfo) {
+    d.SetFont("regular", 8)
+    label := fmt.Sprintf("Page %d of %d", info.Number, info.Total)
+    w, _ := d.MeasureText(label)
+    d.WriteLine(label, d.ContentRightX()-w, d.PageHeight()-20)
+})
+
+doc.AddPage()
+// … content …
+doc.Save("report.pdf") // draws "Page N of M" on every page
+```
+
+The callback runs after the layout: state from laying a page out (a chapter
+title, say) has to be kept per page by the caller. Use `Build` when the footer
+needs it while the page is laid out.
+
 ### Two-pass Build
 
 Use `Build` when footers need to display the total page count but the count
 is not known in advance. Build executes the callback twice: first to count
-pages, then to render with the total available.
+pages, then to render with the total available. `SetPageOverlay` gives the
+total in a single pass and is cheaper when the footer does not need state from
+the layout.
 
 ```go
 doc.SetFooter(func(d *pdf.Document, info pdf.PageInfo) {

@@ -27,6 +27,12 @@ All notable changes to this project will be documented in this file.
 - `Document.WriteBaseline` draws text with its baseline at y (reportlab's
   `drawString`), next to `WriteLine`, which takes the top of the line.
 
+#### Page numbers (`pdf`)
+
+- `Document.SetPageOverlay` draws on every page when the document is written,
+  with `PageInfo.Total` known: "Page N of M" with one layout pass instead of
+  `Build`'s two. What it draws lies on top of the page, blank pages included.
+
 #### Many documents and concurrency (`pdf`)
 
 - `Save` and `Output` build and compress the page contents, embedded fonts
