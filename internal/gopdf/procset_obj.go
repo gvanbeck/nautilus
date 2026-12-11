@@ -27,7 +27,13 @@ func (pr *ProcSetObj) write(w io.Writer, objID int) error {
 	content += "\t/ProcSet [/PDF /Text /ImageB /ImageC /ImageI]\n"
 
 	fonts := "\t/Font <<\n"
+	drawn := pr.getRoot().drawnFonts
 	for _, relate := range pr.Relates {
+		// A font that was set (to measure with) but never drew text is
+		// not referenced, as ReportLab embeds only the fonts it uses.
+		if !drawn[relate.CountOfFont+1] {
+			continue
+		}
 		fonts += fmt.Sprintf("\t\t/F%d %d 0 R\n", relate.CountOfFont+1, relate.IndexOfObj+1)
 	}
 	fonts += "\t>>\n"
@@ -129,4 +135,12 @@ type RelateXobject struct {
 // ExtGS is ???
 type ExtGS struct {
 	Index int
+}
+
+// markFontDrawn records that font resource /F<n> drew text.
+func (gp *GoPdf) markFontDrawn(n int) {
+	if gp.drawnFonts == nil {
+		gp.drawnFonts = map[int]bool{}
+	}
+	gp.drawnFonts[n] = true
 }

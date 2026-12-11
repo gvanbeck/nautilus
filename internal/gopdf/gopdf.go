@@ -44,6 +44,10 @@ var ErrInvalidRectangleRadius = errors.New("Radius length cannot exceed rectangl
 // GoPdf : A simple library for generating PDF written in Go lang
 type GoPdf struct {
 
+	// drawnFonts holds the font resource numbers (/F<n>) that drew text;
+	// the page resources list only these.
+	drawnFonts map[int]bool
+
 	//page Margin
 	//leftMargin float64
 	//topMargin  float64

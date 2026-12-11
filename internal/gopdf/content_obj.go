@@ -105,6 +105,7 @@ func (c *ContentObj) appendStreamPlaceHolderText(placeHolderWidth float64) error
 	textColor := c.getRoot().curr.textColor()
 	grayFill := c.getRoot().curr.grayFill
 	fontCountIndex := c.getRoot().curr.FontFontCount + 1
+	c.getRoot().markFontDrawn(fontCountIndex)
 	fontSize := c.getRoot().curr.FontSize
 	fontStyle := c.getRoot().curr.FontStyle
 	charSpacing := c.getRoot().curr.CharSpacing
@@ -153,6 +154,7 @@ func (c *ContentObj) AppendStreamText(text string) error {
 	textColor := c.getRoot().curr.textColor()
 	grayFill := c.getRoot().curr.grayFill
 	fontCountIndex := c.getRoot().curr.FontFontCount + 1
+	c.getRoot().markFontDrawn(fontCountIndex)
 	fontSize := c.getRoot().curr.FontSize
 	fontStyle := c.getRoot().curr.FontStyle
 	charSpacing := c.getRoot().curr.CharSpacing
@@ -197,6 +199,7 @@ func (c *ContentObj) AppendStreamSubsetFont(rectangle *Rect, text string, cellOp
 	textColor := c.getRoot().curr.textColor()
 	grayFill := c.getRoot().curr.grayFill
 	fontCountIndex := c.getRoot().curr.FontFontCount + 1
+	c.getRoot().markFontDrawn(fontCountIndex)
 	fontSize := c.getRoot().curr.FontSize
 	fontStyle := c.getRoot().curr.FontStyle
 	charSpacing := c.getRoot().curr.CharSpacing
