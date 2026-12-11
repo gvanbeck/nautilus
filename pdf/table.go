@@ -1109,12 +1109,14 @@ func (t *Table) renderCellGroup(placed []placedCell, rowH []float64, colX []floa
 		} else {
 			t.doc.SetTextColor(0, 0, 0)
 		}
-		if contentW > 0 {
-			if pc.cell.Image != nil {
-				if err := t.renderCellImage(pc.cell, contentX, contentY, contentW, cellH, style); err != nil {
-					return err
-				}
+		// An image of a fixed size is drawn even without content width,
+		// past the cell edge, as ReportLab draws a fixed Image flowable.
+		if pc.cell.Image != nil && (contentW > 0 || pc.cell.ImageWidth > 0 && pc.cell.ImageHeight > 0) {
+			if err := t.renderCellImage(pc.cell, contentX, contentY, contentW, cellH, style); err != nil {
+				return err
 			}
+		}
+		if contentW > 0 {
 			if pc.cell.Spans != nil {
 				if err := t.renderCellSpans(pc.cell.Spans, contentX, contentY, contentW, cellH, style); err != nil {
 					return err

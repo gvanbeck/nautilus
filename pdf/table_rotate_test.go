@@ -1,6 +1,7 @@
 package pdf
 
 import (
+	"bytes"
 	"math"
 	"testing"
 )
@@ -100,6 +101,34 @@ func TestTableLineHeight(t *testing.T) {
 	}
 	if h := prep.rowH[0]; math.Abs(h-40) > 1e-9 {
 		t.Errorf("row height = %v, want 2 × 20", h)
+	}
+}
+
+// An image with ImageWidth and ImageHeight is drawn even when the padding
+// leaves no content width, past the cell edge, as ReportLab draws a fixed
+// Image flowable; a fitted image (no fixed size) is not.
+func TestDraw_fixedImageWithoutContentWidth(t *testing.T) {
+	count := func(c Cell) int {
+		doc := spanDoc(t)
+		doc.AddPage()
+		tbl := doc.NewTable(TableConfig{X: 20, Y: 20, ColWidths: []float64{10, 40}})
+		c.Style.Padding = Padding{Left: 12}
+		tbl.AddRow(Row{Height: 20, Cells: []Cell{c, {Text: "x"}}})
+		if err := tbl.Draw(); err != nil {
+			t.Fatal(err)
+		}
+		var buf bytes.Buffer
+		if err := doc.Output(&buf); err != nil {
+			t.Fatal(err)
+		}
+		return bytes.Count(buf.Bytes(), []byte("/Subtype /Image"))
+	}
+	img := onePixelPNG(t)
+	if n := count(Cell{Image: img, ImageWidth: 8, ImageHeight: 8, Style: CellStyle{HAlign: HAlignLeft}}); n != 1 {
+		t.Errorf("fixed-size image: %d image objects, want 1", n)
+	}
+	if n := count(Cell{Image: img}); n != 0 {
+		t.Errorf("fitted image: %d image objects, want 0", n)
 	}
 }
 
