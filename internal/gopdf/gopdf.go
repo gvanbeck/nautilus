@@ -1907,8 +1907,7 @@ func (gp *GoPdf) AddTTFFontWithOption(family string, ttfpath string, option TtfO
 	if err != nil {
 		return err
 	}
-	rd := bytes.NewReader(data)
-	return gp.AddTTFFontByReaderWithOption(family, rd, option)
+	return gp.AddTTFFontDataWithOption(family, data, option)
 }
 
 // AddTTFFont : add font file

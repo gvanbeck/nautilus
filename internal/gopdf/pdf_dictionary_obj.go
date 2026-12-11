@@ -138,24 +138,10 @@ func (p *PdfDictionaryObj) makeGlyfAndLocaTable() ([]byte, []int, error) {
 			if glyphArray[glyphIndex] == idx {
 				oldglyph = glyphArray[glyphIndex]
 				glyphIndex++
-				bytes := p.getGlyphData(idx)
-				length := len(bytes)
-				if length > 0 {
-					for i := 0; i < length; i++ {
-						glyphTable[glyphOffset+i] = bytes[i]
-					}
-					glyphOffset += length
-				}
+				glyphOffset += copy(glyphTable[glyphOffset:], p.getGlyphData(idx))
 			} else if oldglyph == glyphArray[glyphIndex] {
 				glyphIndex++
-				bytes := p.getGlyphData(idx)
-				length := len(bytes)
-				if length > 0 {
-					for i := 0; i < length; i++ {
-						glyphTable[glyphOffset+i] = bytes[i]
-					}
-					glyphOffset += length
-				}
+				glyphOffset += copy(glyphTable[glyphOffset:], p.getGlyphData(idx))
 			}
 		}
 	} //end for
@@ -172,19 +158,17 @@ func (p *PdfDictionaryObj) getGlyphSize(glyph int) int {
 	return next - start
 }
 
+// getGlyphData returns the bytes of glyph in the font data, which the caller
+// must not change.
 func (p *PdfDictionaryObj) getGlyphData(glyph int) []byte {
 	ttfp := p.PtrToSubsetFontObj.GetTTFParser()
 	glyf := ttfp.GetTables()["glyf"]
 	start := int(glyf.Offset + ttfp.LocaTable[glyph])
 	next := int(glyf.Offset + ttfp.LocaTable[glyph+1])
-	count := next - start
-	var data []byte
-	i := 0
-	for i < count {
-		data = append(data, ttfp.FontData()[start+i])
-		i++
+	if next <= start {
+		return nil
 	}
-	return data
+	return ttfp.FontData()[start:next]
 }
 
 func (p *PdfDictionaryObj) makeFont() ([]byte, error) {
@@ -299,10 +283,14 @@ func (p *PdfDictionaryObj) completeGlyphClosure(mapOfglyphs *MapOfCharacterToGly
 		glyphArray = append(glyphArray, 0)
 	}
 
+	have := make(map[int]bool, len(glyphArray))
+	for _, g := range glyphArray {
+		have[g] = true
+	}
 	i := 0
 	count := len(glyphs)
 	for i < count {
-		p.AddCompositeGlyphs(&glyphArray, glyphArray[i])
+		p.addCompositeGlyphs(&glyphArray, have, glyphArray[i])
 		i++
 	}
 	return glyphArray
@@ -311,6 +299,16 @@ func (p *PdfDictionaryObj) completeGlyphClosure(mapOfglyphs *MapOfCharacterToGly
 // AddCompositeGlyphs add composite glyph
 // composite glyph is a Unicode entity that can be defined as a sequence of one or more other characters.
 func (p *PdfDictionaryObj) AddCompositeGlyphs(glyphArray *[]int, glyph int) {
+	have := make(map[int]bool, len(*glyphArray))
+	for _, g := range *glyphArray {
+		have[g] = true
+	}
+	p.addCompositeGlyphs(glyphArray, have, glyph)
+}
+
+// addCompositeGlyphs is AddCompositeGlyphs with the glyphs of glyphArray in
+// have, so that each component is looked up instead of searched for.
+func (p *PdfDictionaryObj) addCompositeGlyphs(glyphArray *[]int, have map[int]bool, glyph int) {
 	start := p.GetOffset(int(glyph))
 	if start == p.GetOffset(int(glyph)+1) {
 		return
@@ -332,14 +330,8 @@ func (p *PdfDictionaryObj) AddCompositeGlyphs(glyphArray *[]int, glyph int) {
 		cGlyph, step2 := ReadUShortFromByte(fontData, offset)
 		offset += step2
 		//check cGlyph is contain in glyphArray?
-		glyphContainsKey := false
-		for _, g := range *glyphArray {
-			if g == int(cGlyph) {
-				glyphContainsKey = true
-				break
-			}
-		}
-		if !glyphContainsKey {
+		if !have[int(cGlyph)] {
+			have[int(cGlyph)] = true
 			*glyphArray = append(*glyphArray, int(cGlyph))
 		}
 

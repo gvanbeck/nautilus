@@ -70,10 +70,17 @@ func (u *UnicodeMap) write(w io.Writer, objID int) error {
 	fmt.Fprintf(buff, "<%04X><%04X>\n", lowIndex, hiIndex)
 	buff.WriteString("endcodespacerange\n")
 	fmt.Fprintf(buff, "%d beginbfrange\n", glyphIndexToCharacter.size())
+	// The first rune of each glyph, looked up: searching the list for it
+	// per glyph was quadratic in the number of characters used.
+	firstRune := make(map[int]rune, glyphIndexToCharacter.size())
+	for i, idx := range glyphIndexToCharacter.indexs {
+		if _, ok := firstRune[idx]; !ok {
+			firstRune[idx] = glyphIndexToCharacter.runes[i]
+		}
+	}
 	indexs := glyphIndexToCharacter.allIndexs()
 	for _, k := range indexs {
-		v, _ := glyphIndexToCharacter.runeByIndex(k)
-		fmt.Fprintf(buff, "<%04X><%04X><%04X>\n", k, k, v)
+		fmt.Fprintf(buff, "<%04X><%04X><%04X>\n", k, k, firstRune[k])
 	}
 	buff.WriteString("endbfrange\n")
 	buff.WriteString(suffix)
@@ -119,17 +126,4 @@ func (m *mapGlyphIndexToCharacter) size() int {
 
 func (m *mapGlyphIndexToCharacter) allIndexs() []int {
 	return m.indexs
-}
-
-func (m *mapGlyphIndexToCharacter) runeByIndex(index int) (rune, bool) {
-	var r rune
-	ok := false
-	for i, idx := range m.indexs {
-		if idx == index {
-			r = m.runes[i]
-			ok = true
-			break
-		}
-	}
-	return r, ok
 }
