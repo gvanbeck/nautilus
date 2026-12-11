@@ -1,7 +1,6 @@
 package emoji
 
 import (
-	"strings"
 	"unicode/utf8"
 
 	"github.com/forPelevin/gomoji"
@@ -44,36 +43,52 @@ type Segment struct {
 //   - Keycap sequences: 1️⃣
 //   - Standard ASCII and Unicode text
 func Split(s string) []Segment {
+	if !MayContainEmoji(s) {
+		if s == "" {
+			return nil
+		}
+		return []Segment{{Kind: KindText, Value: s}}
+	}
+
 	var segments []Segment
-	var buf strings.Builder
-	currentKind := KindText
-
-	g := uniseg.NewGraphemes(s)
-	for g.Next() {
-		cluster := g.Str()
-
-		kind := KindText
+	start, pos := 0, 0 // the pending text run is s[start:pos]
+	state := -1
+	for rest := s; rest != ""; {
+		var cluster string
+		// FirstGraphemeClusterInString finds only grapheme boundaries;
+		// uniseg.Graphemes also works out word, sentence and line breaks
+		// for every cluster, which cost several times as much.
+		cluster, rest, _, state = uniseg.FirstGraphemeClusterInString(rest, state)
 		if couldBeEmoji(cluster) && gomoji.ContainsEmoji(cluster) {
-			kind = KindEmoji
+			if pos > start {
+				segments = append(segments, Segment{Kind: KindText, Value: s[start:pos]})
+			}
+			segments = append(segments, Segment{Kind: KindEmoji, Value: cluster})
+			start = pos + len(cluster)
 		}
-
-		// When the kind changes, or before every emoji, flush the current
-		// buffer as a new segment.
-		if (kind != currentKind || kind == KindEmoji) && buf.Len() > 0 {
-			segments = append(segments, Segment{Kind: currentKind, Value: buf.String()})
-			buf.Reset()
-		}
-
-		currentKind = kind
-		buf.WriteString(cluster)
+		pos += len(cluster)
 	}
-
-	// Flush any remaining content.
-	if buf.Len() > 0 {
-		segments = append(segments, Segment{Kind: currentKind, Value: buf.String()})
+	if pos > start {
+		segments = append(segments, Segment{Kind: KindText, Value: s[start:pos]})
 	}
-
 	return segments
+}
+
+// MayContainEmoji reports whether Split could find an emoji in s: whether a
+// grapheme cluster of s can pass couldBeEmoji, having a rune in an emoji
+// range, or a '#', '*' or digit followed by a non-ASCII rune (the start of a
+// keycap sequence; an ASCII rune never extends a cluster). When it reports
+// false, s and every prefix of s are a single text segment, which is the
+// case for most text; Split then skips the grapheme scan.
+func MayContainEmoji(s string) bool {
+	keycapBase := false
+	for _, r := range s {
+		if r >= 0x80 && (keycapBase || inEmojiRange(r)) {
+			return true
+		}
+		keycapBase = r == '#' || r == '*' || (r >= '0' && r <= '9')
+	}
+	return false
 }
 
 // couldBeEmoji is a fast pre-check that returns false when the first rune of
@@ -103,20 +118,15 @@ func couldBeEmoji(cluster string) bool {
 	//   U+FE0F                         — variation selector
 	//   U+1F000 - U+1FAFF              — main emoji blocks
 	//   U+E0020 - U+E007F              — tag sequences
-	if r == 0xA9 || r == 0xAE {
-		return true
-	}
-	if r >= 0x200D && r <= 0x3299 {
-		return true
-	}
-	if r >= 0xFE00 && r <= 0xFE0F {
-		return true
-	}
-	if r >= 0x1F000 && r <= 0x1FAFF {
-		return true
-	}
-	if r >= 0xE0020 && r <= 0xE007F {
-		return true
-	}
-	return false
+	return inEmojiRange(r)
+}
+
+// inEmojiRange reports whether a non-ASCII rune lies in one of the ranges
+// listed in couldBeEmoji.
+func inEmojiRange(r rune) bool {
+	return r == 0xA9 || r == 0xAE ||
+		(r >= 0x200D && r <= 0x3299) ||
+		(r >= 0xFE00 && r <= 0xFE0F) ||
+		(r >= 0x1F000 && r <= 0x1FAFF) ||
+		(r >= 0xE0020 && r <= 0xE007F)
 }
