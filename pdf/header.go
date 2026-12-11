@@ -108,6 +108,7 @@ func (d *Document) Build(fn func()) {
 	scratch.AddFontsFrom(d.pdf) //nolint:errcheck // never fails for registered fonts
 	d.pdf = scratch
 	d.countingMode = true
+	d.totalPages = 0 // not known yet, also after SetTotalPages or a Build before
 	d.pageCount = 0
 	d.lastFooterPage = 0
 	fn()

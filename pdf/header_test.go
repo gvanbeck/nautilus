@@ -3,6 +3,8 @@ package pdf_test
 import (
 	"bytes"
 	"fmt"
+	"io"
+	"slices"
 	"testing"
 
 	"github.com/gvanbeck/nautilus/pdf"
@@ -260,5 +262,29 @@ func TestSetFooter_nil(t *testing.T) {
 	var buf bytes.Buffer
 	if err := doc.Output(&buf); err != nil {
 		t.Fatalf("Output after nil footer: %v", err)
+	}
+}
+
+// The counting pass of Build passes Total 0 to the footer, also when a total
+// was set before or an earlier Build computed one.
+func TestBuild_countingPassTotalZero(t *testing.T) {
+	doc, _ := pdf.New(pdf.Config{PageSize: pdf.PageSizeA4})
+	var totals []int
+	doc.SetFooter(func(d *pdf.Document, info pdf.PageInfo) {
+		totals = append(totals, info.Total)
+	})
+	doc.SetTotalPages(7)
+	for range 2 {
+		totals = totals[:0]
+		doc.Build(func() {
+			doc.AddPage()
+			doc.AddPage()
+		})
+		if err := doc.Output(io.Discard); err != nil {
+			t.Fatal(err)
+		}
+		if want := []int{0, 0, 2, 2}; !slices.Equal(totals, want) {
+			t.Fatalf("footer totals %v, want %v", totals, want)
+		}
 	}
 }
