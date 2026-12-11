@@ -8,7 +8,7 @@ import (
 // systemFont returns the path of a TTF font present on the system, or skips
 // the test when no candidate font can be found.  This keeps the test suite
 // self-contained without bundling a font in the repository.
-func systemFont(t *testing.T) string {
+func systemFont(t testing.TB) string {
 	t.Helper()
 
 	candidates := []string{
