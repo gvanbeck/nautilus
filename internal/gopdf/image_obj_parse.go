@@ -532,7 +532,7 @@ func parsePng(f *bytes.Reader, info *imgInfo, imgConfig image.Config) error {
 func compress(data []byte) ([]byte, error) {
 	var results []byte
 	var buff bytes.Buffer
-	zwr, err := zlib.NewWriterLevel(&buff, zlib.BestSpeed)
+	zwr, err := getZlibWriter(&buff, zlib.BestSpeed)
 
 	if err != nil {
 		return results, err
@@ -541,7 +541,10 @@ func compress(data []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	zwr.Close()
+	if err := zwr.Close(); err != nil {
+		return nil, err
+	}
+	putZlibWriter(zwr, zlib.BestSpeed)
 	return buff.Bytes(), nil
 }
 

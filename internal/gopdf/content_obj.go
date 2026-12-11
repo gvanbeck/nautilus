@@ -26,19 +26,29 @@ func (c *ContentObj) write(w io.Writer, objID int) error {
 	buff := GetBuffer()
 	defer PutBuffer(buff)
 
-	isFlate := (c.getRoot().compressLevel != zlib.NoCompression)
+	level := c.getRoot().compressLevel
+	isFlate := (level != zlib.NoCompression)
 	if isFlate {
-		ww, err := zlib.NewWriterLevel(buff, c.getRoot().compressLevel)
+		// The stream is built uncompressed first and handed to zlib in one
+		// write: one call per operator into the compressor costs more than
+		// the copy. Deflate output does not depend on how the input is cut.
+		raw := GetBuffer()
+		defer PutBuffer(raw)
+		if err := c.listCache.write(raw, c.protection()); err != nil {
+			return err
+		}
+		ww, err := getZlibWriter(buff, level)
 		if err != nil {
 			// should never happen...
 			return err
 		}
-		if err := c.listCache.write(ww, c.protection()); err != nil {
+		if _, err := ww.Write(raw.Bytes()); err != nil {
 			return err
 		}
 		if err := ww.Close(); err != nil {
 			return err
 		}
+		putZlibWriter(ww, level)
 	} else {
 		if err := c.listCache.write(buff, c.protection()); err != nil {
 			return err
