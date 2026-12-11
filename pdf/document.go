@@ -141,6 +141,8 @@ type Document struct {
 	// header/footer state
 	header         HeaderFunc
 	footer         FooterFunc
+	overlay        OverlayFunc
+	overlaid       int // pages the overlay has drawn on
 	pageCount      int // number of AddPage calls so far
 	totalPages     int // pre-set or computed by Build
 	lastFooterPage int // page number for which footer was last rendered
@@ -330,6 +332,9 @@ func (d *Document) SetInfo(title, author, subject, creator string) {
 // The footer of the last page is rendered before writing.
 func (d *Document) Save(path string) error {
 	d.renderFooterIfNeeded()
+	if err := d.renderOverlays(); err != nil {
+		return err
+	}
 	if err := d.pdf.WritePdf(path); err != nil {
 		return fmt.Errorf("pdf: save to %q: %w", path, err)
 	}
@@ -340,6 +345,9 @@ func (d *Document) Save(path string) error {
 // The footer of the last page is rendered before writing.
 func (d *Document) Output(w io.Writer) error {
 	d.renderFooterIfNeeded()
+	if err := d.renderOverlays(); err != nil {
+		return err
+	}
 	if _, err := d.pdf.WriteTo(w); err != nil {
 		return fmt.Errorf("pdf: write to writer: %w", err)
 	}

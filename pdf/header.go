@@ -1,5 +1,7 @@
 package pdf
 
+import "fmt"
+
 // PageInfo holds the page numbering context passed to header and footer
 // functions.
 type PageInfo struct {
@@ -53,6 +55,47 @@ func (d *Document) SetHeader(fn HeaderFunc) {
 //	})
 func (d *Document) SetFooter(fn FooterFunc) {
 	d.footer = fn
+}
+
+// OverlayFunc draws on a page once the document is complete; see
+// SetPageOverlay.
+type OverlayFunc func(doc *Document, info PageInfo)
+
+// SetPageOverlay registers fn to draw on every page when the document is
+// written (Save, Output), with PageInfo.Total the number of pages: "Page N
+// of M" in a single pass, without Build.  fn runs once per page, in page
+// order, and what it draws lies on top of the page.  It runs after the
+// layout, so state from laying a page out (a chapter title, say) has to be
+// kept per page by the caller.  Pages added after a write get the overlay at
+// the next write.  Pass nil to remove it.
+//
+// Example – right-aligned "Page N of M":
+//
+//	doc.SetPageOverlay(func(d *pdf.Document, info pdf.PageInfo) {
+//	    d.SetFont("regular", 8)
+//	    label := fmt.Sprintf("Page %d of %d", info.Number, info.Total)
+//	    w, _ := d.MeasureText(label)
+//	    d.WriteLine(label, d.ContentRightX()-w, d.PageHeight()-20)
+//	})
+func (d *Document) SetPageOverlay(fn OverlayFunc) {
+	d.overlay = fn
+}
+
+// renderOverlays runs the overlay on the pages it has not drawn on yet, and
+// then returns drawing to the last page.
+func (d *Document) renderOverlays() error {
+	total := d.pdf.GetNumberOfPages()
+	if d.overlay == nil || d.overlaid >= total {
+		return nil
+	}
+	for n := d.overlaid + 1; n <= total; n++ {
+		if err := d.pdf.DrawOnPage(n); err != nil {
+			return fmt.Errorf("pdf: page overlay: %w", err)
+		}
+		d.overlay(d, PageInfo{Number: n, Total: total})
+	}
+	d.overlaid = total
+	return d.pdf.DrawOnPage(total)
 }
 
 // SetTotalPages explicitly sets the total page count used in PageInfo.Total.
