@@ -66,16 +66,22 @@ memory allocated by 59–92 %.
   coordinates no longer allocate on every conversion.
 - An image file drawn again is not read from disk again; the image cache is
   a map instead of a scan.
+- `DrawImageBytes` recognises data it drew before by comparing it with the
+  document's copy instead of hashing and copying it on every call: drawing
+  a 640 KB PNG 200 times (an image in every table cell) takes 17 ms instead
+  of 312 ms. Images are no longer copied a second time when embedded.
 - PNGs with transparency are split into colour and alpha without growing the
   buffers pixel by pixel, and on a goroutine of their own from the moment
   they are drawn, overlapping with the layout of the rest of the document
-  (unless `Config.Workers` is 1). An error in such an image's data is then
-  reported by `Save`/`Output` instead of the drawing call.
+  (unless `Config.Workers` is 1); GIFs are decoded and converted the same
+  way. An error in such an image's data is then reported by `Save`/`Output`
+  instead of the drawing call.
 - A `NoWrap` cell is truncated with one measurement of its text instead of
   one per character taken off (quadratic in its length);
   `emoji.MayContainEmoji` tells when every prefix of a text is plain text.
 - The font subset copies glyphs instead of appending them byte by byte, and
-  the ToUnicode map is built in linear time.
+  the ToUnicode map is built in linear time; the resource dictionary is built
+  in one buffer instead of a string concatenated per image and font.
 
 ### Fixes
 
