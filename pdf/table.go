@@ -693,7 +693,7 @@ func (t *Table) resolveGrid() ([]placedCell, error) {
 
 	n := 0
 	for _, row := range t.rows {
-		n += len(row.Cells)
+		n += len(row.Cells) + len(row.Overlays)
 	}
 	placed := make([]placedCell, 0, n)
 
