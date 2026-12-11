@@ -106,8 +106,8 @@ type Frame struct {
 // If cfg.Background is non-nil and cfg.Height > 0, the background is filled
 // immediately so that subsequent text appears on top of the fill.
 //
-// NewFrame is a no-op during the counting pass of Build and returns a valid
-// but inert Frame.
+// During the counting pass of Build the background is not filled; text
+// written into the frame is laid out as in the rendering pass.
 func (d *Document) NewFrame(cfg FrameConfig) *Frame {
 	f := &Frame{
 		doc:      d,
@@ -287,7 +287,7 @@ func (f *Frame) DrawInnerBorder(xOffset, yOffset, width, height float64, border 
 // written so far plus the bottom padding.
 //
 // Close is idempotent: calling it more than once has no effect.
-// Close is a no-op during the counting pass of Build.
+// The counting pass of Build draws no border.
 func (f *Frame) Close() error {
 	if f.closed {
 		return nil
