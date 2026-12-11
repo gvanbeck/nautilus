@@ -68,3 +68,30 @@ func isSliceEq(a, b []byte) bool {
 
 	return true
 }
+
+// objectkey runs for several objects at once when the PDF is written in
+// parallel; it must not write into the shared encryption key.
+func TestObjectkeyConcurrent(t *testing.T) {
+	var pp PDFProtection
+	pp.setProtection(PermissionsPrint, []byte("5555"), []byte("1234"))
+	want := make([][]byte, 64)
+	for i := range want {
+		want[i] = pp.objectkey(i)
+	}
+	done := make(chan struct{})
+	for g := 0; g < 8; g++ {
+		go func() {
+			defer func() { done <- struct{}{} }()
+			for n := 0; n < 200; n++ {
+				i := n % len(want)
+				if got := pp.objectkey(i); !isSliceEq(got, want[i]) {
+					t.Errorf("objectkey(%d) = %x, want %x", i, got, want[i])
+					return
+				}
+			}
+		}()
+	}
+	for g := 0; g < 8; g++ {
+		<-done
+	}
+}

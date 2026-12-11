@@ -131,7 +131,11 @@ func (p *PDFProtection) Objectkey(objID int) []byte {
 func (p *PDFProtection) objectkey(n int) []byte {
 	tmp := make([]byte, 8, 8)
 	binary.LittleEndian.PutUint32(tmp, uint32(n))
-	tmp2 := append(p.encryptionKey, tmp[0], tmp[1], tmp[2], 0, 0)
+	// A fresh slice: encryptionKey has spare capacity, so appending to it
+	// would write into a backing array shared by concurrent callers.
+	tmp2 := make([]byte, 0, len(p.encryptionKey)+5)
+	tmp2 = append(tmp2, p.encryptionKey...)
+	tmp2 = append(tmp2, tmp[0], tmp[1], tmp[2], 0, 0)
 	tmp3 := md5.Sum(tmp2)
 	return tmp3[0:10]
 }
