@@ -7,6 +7,7 @@ import (
 	_ "image/jpeg" // Cell.Image: decode JPEG dimensions
 	_ "image/png"  // Cell.Image: decode PNG dimensions
 	"math"
+	"sort"
 	"strings"
 )
 
@@ -686,7 +687,11 @@ func (t *Table) resolveGrid() ([]placedCell, error) {
 		occupied[i] = make([]bool, numCols)
 	}
 
-	var placed []placedCell
+	n := 0
+	for _, row := range t.rows {
+		n += len(row.Cells)
+	}
+	placed := make([]placedCell, 0, n)
 
 	for rowIdx, row := range t.rows {
 		col := 0
@@ -1100,13 +1105,13 @@ func (t *Table) renderRowRange(placed []placedCell, rowH []float64, colX []float
 // starting row falls within [startRow, endRow].  topY is the Y coordinate
 // of the first row; per-row Y positions are computed from rowH.
 func (t *Table) renderCellGroup(placed []placedCell, rowH []float64, colX []float64, topY float64, startRow, endRow int) error {
-	// Collect cells that start within the range.
-	var cells []placedCell
-	for _, pc := range placed {
-		if pc.row >= startRow && pc.row <= endRow {
-			cells = append(cells, pc)
-		}
-	}
+	// The cells that start within the range: placed is in row order
+	// (resolveGrid fills it row by row), so they are one run, found by
+	// binary search. Scanning all cells for every group made a table
+	// quadratic in its number of rows.
+	lo := sort.Search(len(placed), func(i int) bool { return placed[i].row >= startRow })
+	hi := lo + sort.Search(len(placed)-lo, func(i int) bool { return placed[lo+i].row > endRow })
+	cells := placed[lo:hi]
 
 	// Build per-row Y positions as a slice with offset indexing.
 	rowYSlice := make([]float64, endRow-startRow+1)
@@ -1117,7 +1122,8 @@ func (t *Table) renderCellGroup(placed []placedCell, rowH []float64, colX []floa
 	}
 
 	// Pass 1: backgrounds.
-	for _, pc := range cells {
+	for i := range cells {
+		pc := &cells[i]
 		style := pc.style
 		if style.Background == nil {
 			continue
@@ -1128,7 +1134,8 @@ func (t *Table) renderCellGroup(placed []placedCell, rowH []float64, colX []floa
 		t.doc.pdf.RectFromUpperLeftWithStyle(colX[pc.col], cellY, pc.width, cellH, "F")
 	}
 	// Pass 2: text.
-	for _, pc := range cells {
+	for i := range cells {
+		pc := &cells[i]
 		style := pc.style
 		cellY := rowYSlice[pc.row-startRow]
 		cellH := sumF(rowH[pc.row : pc.row+pc.rowSpan])
@@ -1167,7 +1174,8 @@ func (t *Table) renderCellGroup(placed []placedCell, rowH []float64, colX []floa
 		}
 	}
 	// Pass 3: borders.
-	for _, pc := range cells {
+	for i := range cells {
+		pc := &cells[i]
 		style := pc.style
 		cellY := rowYSlice[pc.row-startRow]
 		cellH := sumF(rowH[pc.row : pc.row+pc.rowSpan])
