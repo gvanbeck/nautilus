@@ -1083,12 +1083,24 @@ it to the next frame. Check that your frames are large enough and that
 
 ### How do I add "Page X of Y" to the footer?
 
-The standard `pdf.Document` supports this via the two-pass `Build` method.
-Use the `doc.Build(func(){...})` approach combined with `doc.SetFooter`
-instead of `DocTemplate` to use this feature.
+Register a page overlay on the document: it draws on every page when the
+document is written, once the total is known, so it works with `DocTemplate`
+as with any other content.
 
-If you are using `DocTemplate`, you can set the total page count upfront
-(if known) or calculate it after the fact via a second build pass.
+```go
+doc.SetPageOverlay(func(d *pdf.Document, info pdf.PageInfo) {
+    d.SetFont("regular", 8)
+    d.SetTextColor(120, 120, 120)
+    label := fmt.Sprintf("Page %d of %d", info.Number, info.Total)
+    w, _ := d.MeasureText(label)
+    d.WriteLine(label, d.ContentRightX()-w, d.PageHeight()-20)
+})
+dt.Build(story)
+doc.Save("report.pdf")
+```
+
+The overlay runs after the layout; for a footer that needs state from it,
+`doc.Build` with `doc.SetFooter` lays the document out twice instead.
 
 ---
 

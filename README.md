@@ -675,11 +675,13 @@ doc.SetTotalPages(10)
 
 `SetPageOverlay` registers a callback that draws on every page when the
 document is written (`Save`, `Output`), once the total page count is known.
-The content is laid out once; what the callback draws lies on top of the page.
+The content is laid out once; what the callback draws lies on top of the page,
+in the graphics state the page left behind, so it sets its own font and colours.
 
 ```go
 doc.SetPageOverlay(func(d *pdf.Document, info pdf.PageInfo) {
     d.SetFont("regular", 8)
+    d.SetTextColor(120, 120, 120)
     label := fmt.Sprintf("Page %d of %d", info.Number, info.Total)
     w, _ := d.MeasureText(label)
     d.WriteLine(label, d.ContentRightX()-w, d.PageHeight()-20)

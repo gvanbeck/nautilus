@@ -124,9 +124,10 @@ type Config struct {
 // # Headers and footers
 //
 // Register callbacks with SetHeader and SetFooter.  They are invoked
-// automatically on every page.  Use Build when the footer must display the
-// total page count ("Page N of M"); otherwise call SetTotalPages upfront or
-// accept PageInfo.Total == 0 (unknown).
+// automatically on every page.  For "Page N of M" use SetPageOverlay, which
+// draws on every page once the document is complete, or Build when the
+// footer needs state from the layout; otherwise call SetTotalPages upfront
+// or accept PageInfo.Total == 0 (unknown).
 type Document struct {
 	pdf              *gopdf.GoPdf
 	resolver         emoji.Resolver

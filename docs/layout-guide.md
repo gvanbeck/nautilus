@@ -1164,32 +1164,24 @@ of `Split` correct werkt voor aangepaste flowables.
 
 ### Hoe voeg ik "Pagina X van Y" toe aan de voettekst?
 
-`DocTemplate` biedt geen ingebouwde twee-pass rendering.  Er zijn twee
-praktische oplossingen:
-
-**Optie 1 — Totaal vooraf bekend of handmatig berekend:**
-
-```go
-var totalPages int  // bepaal dit vooraf als het document een vaste lengte heeft
-
-tmpl.OnPageEnd = func(d *pdf.Document, pageNum int) {
-    label := fmt.Sprintf("Pagina %d van %d", pageNum, totalPages)
-    // ... teken label in voettekst
-}
-```
-
-**Optie 2 — Totaal na `Build` beschikbaar:**
+Registreer een pagina-overlay op het document: die tekent op elke pagina
+wanneer het document weggeschreven wordt, zodra het totaal gekend is, en werkt
+dus met `DocTemplate` zoals met elke andere inhoud.
 
 ```go
-dt.Build(story)                       // genereer het document
-total := doc.PageCount()              // lees het totale aantal pagina's
-
-// Teken paginanummers handmatig in een tweede stap, of
-// gebruik totaal als geheugensteuntje in een volgende versie van het document.
+doc.SetPageOverlay(func(d *pdf.Document, info pdf.PageInfo) {
+    d.SetFont("regular", 8)
+    d.SetTextColor(120, 120, 120)
+    label := fmt.Sprintf("Pagina %d van %d", info.Number, info.Total)
+    w, _ := d.MeasureText(label)
+    d.WriteLine(label, d.ContentRightX()-w, d.PageHeight()-20)
+})
+dt.Build(story)
+doc.Save("rapport.pdf")
 ```
 
-Als het totale paginatelling niet nodig is, volstaat `Pagina %d`
-met alleen `pageNum` in `OnPageEnd`.
+De overlay loopt na de opmaak; voor een voettekst die toestand uit de opmaak
+nodig heeft, maakt `doc.Build` met `doc.SetFooter` het document twee keer op.
 
 ---
 

@@ -646,11 +646,13 @@ doc.SetTotalPages(10)
 `SetPageOverlay` registreert een callback die op elke pagina tekent wanneer het
 document weggeschreven wordt (`Save`, `Output`), zodra het totale aantal pagina's
 gekend is. De inhoud wordt één keer opgemaakt; wat de callback tekent, ligt
-bovenop de pagina.
+bovenop de pagina, in de grafische toestand die de pagina achterliet, dus zet hij
+zelf zijn lettertype en kleuren.
 
 ```go
 doc.SetPageOverlay(func(d *pdf.Document, info pdf.PageInfo) {
     d.SetFont("regular", 8)
+    d.SetTextColor(120, 120, 120)
     label := fmt.Sprintf("Pagina %d van %d", info.Number, info.Total)
     w, _ := d.MeasureText(label)
     d.WriteLine(label, d.ContentRightX()-w, d.PageHeight()-20)
