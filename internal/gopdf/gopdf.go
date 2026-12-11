@@ -697,7 +697,9 @@ func (gp *GoPdf) imageByHolder(img ImageHolder, opts ImageOptions) error {
 			}
 		}
 
-		err = imgobj.parse()
+		// The colour and alpha of a PNG with transparency are split on
+		// another goroutine while the document is laid out further.
+		err = imgobj.parseAsync(gp.writeWorkers() > 1)
 		if err != nil {
 			return err
 		}

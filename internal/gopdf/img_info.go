@@ -14,4 +14,7 @@ type imgInfo struct {
 	pal              []byte
 	deviceRGBObjID   int
 	data             []byte
+	// alpha, for a PNG with transparency, gives data (the colour) and the
+	// soft mask once split; data and smask are empty then.
+	alpha *alphaSplit
 }

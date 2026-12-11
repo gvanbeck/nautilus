@@ -17,6 +17,8 @@ const (
 type SMask struct {
 	imgInfo
 	data []byte
+	// alpha, when set, gives data: the image's alpha channel once split.
+	alpha *alphaSplit
 	//getRoot func() *GoPdf
 	pdfProtection                 *PDFProtection
 	Index                         int
@@ -76,22 +78,29 @@ func (s SMask) write(w io.Writer, objID int) error {
 			return err
 		}
 	} else {
+		data := s.data
+		if s.alpha != nil {
+			var err error
+			if _, data, err = s.alpha.result(); err != nil {
+				return err
+			}
+		}
 		err := writeImgProps(w, s.imgInfo, false)
 		if err != nil {
 			return err
 		}
 
-		fmt.Fprintf(w, "/Length %d\n>>\n", len(s.data)) // /Length 62303>>\n
+		fmt.Fprintf(w, "/Length %d\n>>\n", len(data)) // /Length 62303>>\n
 		io.WriteString(w, "stream\n")
 		if s.protection() != nil {
-			tmp, err := rc4Cip(s.protection().objectkey(objID), s.data)
+			tmp, err := rc4Cip(s.protection().objectkey(objID), data)
 			if err != nil {
 				return err
 			}
 			w.Write(tmp)
 			io.WriteString(w, "\n")
 		} else {
-			w.Write(s.data)
+			w.Write(data)
 		}
 		io.WriteString(w, "\nendstream\n")
 	}

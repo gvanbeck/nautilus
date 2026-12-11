@@ -120,10 +120,7 @@ func isColspaceIndexed(imginfo imgInfo) bool {
 }
 
 func haveSMask(imginfo imgInfo) bool {
-	if imginfo.smask != nil && len(imginfo.smask) > 0 {
-		return true
-	}
-	return false
+	return len(imginfo.smask) > 0 || imginfo.alpha != nil
 }
 
 func parseImgByPath(path string) (imgInfo, error) {
@@ -131,10 +128,13 @@ func parseImgByPath(path string) (imgInfo, error) {
 	if err != nil {
 		return imgInfo{}, err
 	}
-	return parseImg(bytes.NewReader(data))
+	return parseImg(bytes.NewReader(data), false)
 }
 
-func parseImg(raw *bytes.Reader) (imgInfo, error) {
+// parseImg reads an image for embedding. With async, the costly part of a PNG
+// with transparency runs on another goroutine (see alphaSplit) and its errors
+// show when the image is written.
+func parseImg(raw *bytes.Reader, async bool) (imgInfo, error) {
 	// fmt.Printf("----------\n")
 	var info imgInfo
 	raw.Seek(0, 0)
@@ -165,9 +165,9 @@ func parseImg(raw *bytes.Reader) (imgInfo, error) {
 			if plain, err = reencodePng(raw); err != nil {
 				return info, err
 			}
-			return parseImg(bytes.NewReader(plain))
+			return parseImg(bytes.NewReader(plain), async)
 		}
-		err = parsePng(raw, &info, imgConfig)
+		err = parsePng(raw, &info, imgConfig, async)
 		if err != nil {
 			return info, err
 		}
@@ -184,7 +184,7 @@ func parseImg(raw *bytes.Reader) (imgInfo, error) {
 		if err != nil {
 			return info, err
 		}
-		info, err = parseImg(bytes.NewReader(pngBuf.Bytes()))
+		info, err = parseImg(bytes.NewReader(pngBuf.Bytes()), async)
 		if err != nil {
 			return info, err
 		}
@@ -272,7 +272,7 @@ func reencodePng(raw *bytes.Reader) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-func parsePng(f *bytes.Reader, info *imgInfo, imgConfig image.Config) error {
+func parsePng(f *bytes.Reader, info *imgInfo, imgConfig image.Config, async bool) error {
 	// f := bytes.NewReader(raw)
 	f.Seek(0, 0)
 	b, err := readBytes(f, 8)
@@ -458,75 +458,28 @@ func parsePng(f *bytes.Reader, info *imgInfo, imgConfig image.Config) error {
 	// fmt.Printf("%d = ct[0]\n", ct[0])
 	// fmt.Printf("%x\n", md5.Sum(data))
 	if ct[0] >= 4 {
-		zipReader, err := zlib.NewReader(bytes.NewReader(data))
-		if err != nil {
-			return err
-		}
-		defer zipReader.Close()
-		afterZipData, err := io.ReadAll(zipReader)
-		if err != nil {
-			return err
-		}
-
-		var color []byte
-		var alpha []byte
-		if ct[0] == 4 {
-			// Gray image
-			length := 2 * w
-			i := 0
-			for i < h {
-				pos := (1 + length) * i
-				color = append(color, afterZipData[pos])
-				alpha = append(alpha, afterZipData[pos])
-				line := afterZipData[pos+1 : pos+length+1]
-				j := 0
-				max := len(line)
-				for j < max {
-					color = append(color, line[j])
-					j++
-					alpha = append(alpha, line[j])
-					j++
-				}
-				i++
-			}
-			// fmt.Print("aaaaa")
-
-		} else {
-			// RGB image
-			length := 4 * w
-			i := 0
-			for i < h {
-				pos := (1 + length) * i
-				color = append(color, afterZipData[pos])
-				alpha = append(alpha, afterZipData[pos])
-				line := afterZipData[pos+1 : pos+length+1]
-				j := 0
-				max := len(line)
-				for j < max {
-					color = append(color, line[j:j+3]...)
-					alpha = append(alpha, line[j+3])
-					j = j + 4
-				}
-
-				i++
+		info.alpha = newAlphaSplit(data, w, h, ct[0] == 4, async)
+		if !async {
+			if _, _, err := info.alpha.result(); err != nil {
+				return err
 			}
 		}
-
-		info.smask, err = compress(alpha)
-		if err != nil {
-			return err
-		}
-
-		info.data, err = compress(color)
-		if err != nil {
-			return err
-		}
-
 	} else {
 		info.data = data
 	}
 
 	return nil
+}
+
+// pngRowsSize is the size of h rows of w pixels of the given bytes each,
+// with a filter byte per row, capped at the most that deflate data of
+// compressedLen bytes inflates to (about 1032:1); 0 for no rows.
+func pngRowsSize(w, h, bytesPerPixel, compressedLen int) int {
+	const maxDeflateRatio = 1032
+	if w <= 0 || h <= 0 || w > 1<<24 || h > 1<<24 {
+		return 0
+	}
+	return min(h*(1+bytesPerPixel*w), maxDeflateRatio*compressedLen)
 }
 
 func compress(data []byte) ([]byte, error) {

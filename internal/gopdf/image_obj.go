@@ -39,10 +39,16 @@ func (i *ImageObj) protection() *PDFProtection {
 }
 
 func (i *ImageObj) write(w io.Writer, objID int) error {
-	data := i.imginfo.data
+	data, smask := i.imginfo.data, i.imginfo.smask
+	if i.imginfo.alpha != nil {
+		var err error
+		if data, smask, err = i.imginfo.alpha.result(); err != nil {
+			return err
+		}
+	}
 
 	if i.IsMask {
-		data = i.imginfo.smask
+		data = smask
 		if err := writeMaskImgProps(w, i.imginfo); err != nil {
 			return err
 		}
@@ -102,6 +108,7 @@ func (i *ImageObj) createSMask() (*SMask, error) {
 	smk.bitsPerComponent = "8"
 	smk.filter = i.imginfo.filter
 	smk.data = i.imginfo.smask
+	smk.alpha = i.imginfo.alpha
 	smk.decodeParms = fmt.Sprintf("/Predictor 15 /Colors 1 /BitsPerComponent 8 /Columns %d", i.imginfo.w)
 	return &smk, nil
 }
@@ -158,12 +165,14 @@ func (i *ImageObj) GetRect() *Rect {
 func (i *ImageObj) getRect() (*Rect, error) {
 
 	i.rawImgReader.Seek(0, 0)
-	m, _, err := image.Decode(i.rawImgReader)
+	// The header gives the size; decoding all pixels for it took as long
+	// as embedding the image.
+	cfg, _, err := image.DecodeConfig(i.rawImgReader)
 	if err != nil {
 		return nil, err
 	}
 
-	imageRect := m.Bounds()
+	imageRect := image.Rect(0, 0, cfg.Width, cfg.Height)
 	k := 1
 	w := -128 //init
 	h := -128 //init
@@ -188,9 +197,15 @@ func (i *ImageObj) getRect() (*Rect, error) {
 }
 
 func (i *ImageObj) parse() error {
+	return i.parseAsync(false)
+}
+
+// parseAsync parses the image, with async the costly part of a PNG with
+// transparency on another goroutine (see alphaSplit).
+func (i *ImageObj) parseAsync(async bool) error {
 
 	i.rawImgReader.Seek(0, 0)
-	imginfo, err := parseImg(i.rawImgReader)
+	imginfo, err := parseImg(i.rawImgReader, async)
 	if err != nil {
 		return err
 	}

@@ -19,7 +19,7 @@ func TestParseImg_InterlacedAnd16BitPNG(t *testing.T) {
 		if !pngNeedsReencode(bytes.NewReader(raw)) {
 			t.Fatalf("%s: expected the fixture to need re-encoding", name)
 		}
-		info, err := parseImg(bytes.NewReader(raw))
+		info, err := parseImg(bytes.NewReader(raw), false)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
