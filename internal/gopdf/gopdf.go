@@ -109,9 +109,20 @@ type GoPdf struct {
 	//placeholder text
 	placeHolderTexts map[string]([]placeHolderTextInfo)
 
+	// fonts finds a registered font by family and style without scanning
+	// all objects; the first font registered for a key wins, as the scan
+	// did.
+	fonts map[fontKey]*SubsetFontObj
+
 	// workers caps the goroutines that serialize objects in compilePdf;
 	// 0 means runtime.GOMAXPROCS(0). See SetWriteWorkers.
 	workers int
+}
+
+// fontKey identifies a registered font for SetFontWithStyle.
+type fontKey struct {
+	family string
+	style  int // without Underline
 }
 
 type DrawableRectOptions struct {
@@ -550,11 +561,9 @@ func (gp *GoPdf) maskHolder(img ImageHolder, opts MaskOptions) (int, error) {
 	var cacheImage *ImageCache
 	var cacheContentImage *cacheContentImage
 
-	for _, imgcache := range gp.curr.ImgCaches {
-		if img.ID() == imgcache.Path {
-			cacheImage = &imgcache
-			break
-		}
+	if index, ok := gp.curr.imgIndexByID[img.ID()]; ok {
+		imgcache := gp.curr.ImgCaches[index]
+		cacheImage = &imgcache
 	}
 
 	if cacheImage == nil {
@@ -591,6 +600,7 @@ func (gp *GoPdf) maskHolder(img ImageHolder, opts MaskOptions) (int, error) {
 				Rect:  opts.Rect,
 			}
 			gp.curr.ImgCaches[index] = imgcache
+			gp.curr.imgIndexByID[imgcache.Path] = index
 			gp.curr.CountOfImg++
 		}
 	} else {
@@ -659,11 +669,8 @@ func (gp *GoPdf) createTransparencyXObjectGroup(image *cacheContentImage, opts M
 func (gp *GoPdf) imageByHolder(img ImageHolder, opts ImageOptions) error {
 	cacheImageIndex := -1
 
-	for _, imgcache := range gp.curr.ImgCaches {
-		if img.ID() == imgcache.Path {
-			cacheImageIndex = imgcache.Index
-			break
-		}
+	if index, ok := gp.curr.imgIndexByID[img.ID()]; ok {
+		cacheImageIndex = gp.curr.ImgCaches[index].Index
 	}
 
 	if cacheImageIndex == -1 { //new image
@@ -706,6 +713,7 @@ func (gp *GoPdf) imageByHolder(img ImageHolder, opts ImageOptions) error {
 			imgcache.Path = img.ID()
 			imgcache.Rect = opts.Rect
 			gp.curr.ImgCaches[index] = imgcache
+			gp.curr.imgIndexByID[imgcache.Path] = index
 			gp.curr.CountOfImg++
 		}
 
@@ -742,9 +750,14 @@ func (gp *GoPdf) imageByHolder(img ImageHolder, opts ImageOptions) error {
 func (gp *GoPdf) Image(picPath string, x float64, y float64, rect *Rect) error {
 	gp.UnitsToPointsVar(&x, &y)
 	rect = rect.UnitsToPoints(gp.config.Unit)
-	imgh, err := ImageHolderByPath(picPath)
-	if err != nil {
-		return err
+	// A path already drawn is in the image cache under that path: drawing
+	// it again (a logo on every page, an emoji) no longer reads the file.
+	var imgh ImageHolder = pathImage(picPath)
+	if _, cached := gp.curr.imgIndexByID[picPath]; !cached {
+		var err error
+		if imgh, err = ImageHolderByPath(picPath); err != nil {
+			return err
+		}
 	}
 
 	imageOptions := ImageOptions{
@@ -966,31 +979,14 @@ func (gp *GoPdf) SetFontWithStyle(family string, style int, size interface{}) er
 	if err != nil {
 		return err
 	}
-	found := false
-	i := 0
-	max := len(gp.pdfObjs)
-	for i < max {
-		if gp.pdfObjs[i].getType() == subsetFont {
-			obj := gp.pdfObjs[i]
-			sub, ok := obj.(*SubsetFontObj)
-			if ok {
-				if sub.GetFamily() == family && sub.GetTtfFontOption().Style == style&^Underline {
-					gp.curr.FontSize = fontSize
-					gp.curr.FontStyle = style
-					gp.curr.FontFontCount = sub.CountOfFont
-					gp.curr.FontISubset = sub
-					found = true
-					break
-				}
-			}
-		}
-		i++
-	}
-
+	sub, found := gp.fonts[fontKey{family, style &^ Underline}]
 	if !found {
 		return ErrMissingFontFamily
 	}
-
+	gp.curr.FontSize = fontSize
+	gp.curr.FontStyle = style
+	gp.curr.FontFontCount = sub.CountOfFont
+	gp.curr.FontISubset = sub
 	return nil
 }
 
@@ -1885,6 +1881,10 @@ func (gp *GoPdf) setSubsetFontObject(subsetFont *SubsetFontObj, family string, o
 	subsetFont.SetIndexObjCIDFont(cidindex)
 	subsetFont.SetIndexObjUnicodeMap(unicodeindex)
 	index := gp.addObj(subsetFont) //add หลังสุด
+	key := fontKey{subsetFont.GetFamily(), subsetFont.GetTtfFontOption().Style &^ Underline}
+	if _, ok := gp.fonts[key]; !ok {
+		gp.fonts[key] = subsetFont
+	}
 
 	if gp.indexOfProcSet != -1 {
 		procset := gp.pdfObjs[gp.indexOfProcSet].(*ProcSetObj)
@@ -2239,6 +2239,8 @@ func (gp *GoPdf) init(importer ...*gofpdi.Importer) {
 	gp.curr.CountOfL = 0
 	gp.curr.CountOfImg = 0                       //img
 	gp.curr.ImgCaches = make(map[int]ImageCache) //= *new([]ImageCache)
+	gp.curr.imgIndexByID = make(map[string]int)
+	gp.fonts = make(map[fontKey]*SubsetFontObj)
 	gp.curr.sMasksMap = NewSMaskMap()
 	gp.curr.extGStatesMap = NewExtGStatesMap()
 	gp.curr.transparencyMap = NewTransparencyMap()

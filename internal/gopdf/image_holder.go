@@ -79,3 +79,11 @@ func newImageBuffByReader(r io.Reader) (*imageBuff, error) {
 func (i *imageBuff) ID() string {
 	return i.id
 }
+
+// pathImage stands for an image file that the document already holds under
+// its path; it is never read.
+type pathImage string
+
+func (p pathImage) ID() string { return string(p) }
+
+func (p pathImage) Read([]byte) (int, error) { return 0, io.EOF }

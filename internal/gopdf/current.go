@@ -30,6 +30,8 @@ type Current struct {
 	CountOfImg int
 	//cache of image in pdf file
 	ImgCaches map[int]ImageCache
+	// imgIndexByID finds an ImgCaches entry by its Path (the holder's ID).
+	imgIndexByID map[string]int
 
 	//text color mode
 	txtColorMode string //color, gray
