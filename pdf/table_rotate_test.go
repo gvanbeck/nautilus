@@ -77,3 +77,18 @@ func TestTableLineHeight(t *testing.T) {
 		t.Errorf("row height = %v, want 2 × 20", h)
 	}
 }
+
+// With ImageWidth and ImageHeight the image keeps that size, centred past the
+// cell when larger; without them it is fitted into the content area.
+func TestCellImagePlace(t *testing.T) {
+	img := onePixelPNG(t)
+	st := CellStyle{HAlign: HAlignCenter, VAlign: VAlignMiddle}
+	x, y, w, h, err := cellImagePlace(Cell{Image: img, ImageWidth: 24, ImageHeight: 20}, 100, 50, 10, 8, st)
+	if err != nil || w != 24 || h != 20 || x != 100+(10-24)/2.0 || y != 50+(8-20)/2.0 {
+		t.Errorf("fixed size: (%v, %v) %vx%v %v", x, y, w, h, err)
+	}
+	_, _, w, h, _ = cellImagePlace(Cell{Image: img}, 100, 50, 10, 8, st)
+	if w != 8 || h != 8 {
+		t.Errorf("fitted: %vx%v, want 8x8", w, h)
+	}
+}

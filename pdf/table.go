@@ -162,6 +162,12 @@ type Cell struct {
 	// It is drawn before Text/Spans.
 	Image []byte
 
+	// ImageWidth and ImageHeight, when both > 0, are the size in points the
+	// Image is drawn at instead of fitted: placed by HAlign/VAlign in the
+	// content area, past its edges when larger (as a reportlab Image in a
+	// table cell).
+	ImageWidth, ImageHeight float64
+
 	// ColSpan is the number of columns this cell occupies.  Defaults to 1.
 	ColSpan int
 
@@ -1098,7 +1104,7 @@ func (t *Table) renderCellGroup(placed []placedCell, rowH []float64, colX []floa
 		}
 		if contentW > 0 {
 			if pc.cell.Image != nil {
-				if err := t.renderCellImage(pc.cell.Image, contentX, contentY, contentW, cellH, style); err != nil {
+				if err := t.renderCellImage(pc.cell, contentX, contentY, contentW, cellH, style); err != nil {
 					return err
 				}
 			}
@@ -1328,20 +1334,34 @@ func (t *Table) truncateLine(line string, maxW float64) string {
 	return string(r)
 }
 
-// renderCellImage fits an image into the content area, keeping its aspect
-// ratio, and aligns it with HAlign/VAlign.
-func (t *Table) renderCellImage(b []byte, contentX, contentY, contentW, cellH float64, style CellStyle) error {
-	cfg, _, err := image.DecodeConfig(bytes.NewReader(b))
+// renderCellImage draws the cell's image at ImageWidth × ImageHeight, or
+// fitted into the content area with its aspect ratio kept, and aligns it
+// with HAlign/VAlign.
+func (t *Table) renderCellImage(c Cell, contentX, contentY, contentW, cellH float64, style CellStyle) error {
+	x, y, w, h, err := cellImagePlace(c, contentX, contentY, contentW, cellH, style)
 	if err != nil {
-		return fmt.Errorf("pdf: table cell image: %w", err)
+		return err
+	}
+	return t.doc.DrawImageBytes(c.Image, x, y, w, h)
+}
+
+// cellImagePlace is where renderCellImage draws the cell's image.
+func cellImagePlace(c Cell, contentX, contentY, contentW, cellH float64, style CellStyle) (x, y, w, h float64, err error) {
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(c.Image))
+	if err != nil {
+		return 0, 0, 0, 0, fmt.Errorf("pdf: table cell image: %w", err)
 	}
 	if cfg.Width == 0 || cfg.Height == 0 {
-		return fmt.Errorf("pdf: table cell image: empty image")
+		return 0, 0, 0, 0, fmt.Errorf("pdf: table cell image: empty image")
 	}
 	innerH := cellH - style.Padding.Top - style.Padding.Bottom
-	scale := math.Min(contentW/float64(cfg.Width), innerH/float64(cfg.Height))
-	w, h := float64(cfg.Width)*scale, float64(cfg.Height)*scale
-	x, y := contentX, contentY
+	if c.ImageWidth > 0 && c.ImageHeight > 0 {
+		w, h = c.ImageWidth, c.ImageHeight
+	} else {
+		scale := math.Min(contentW/float64(cfg.Width), innerH/float64(cfg.Height))
+		w, h = float64(cfg.Width)*scale, float64(cfg.Height)*scale
+	}
+	x, y = contentX, contentY
 	switch style.HAlign {
 	case HAlignCenter:
 		x = contentX + (contentW-w)/2
@@ -1354,7 +1374,7 @@ func (t *Table) renderCellImage(b []byte, contentX, contentY, contentW, cellH fl
 	case VAlignBottom:
 		y = contentY + innerH - h
 	}
-	return t.doc.DrawImageBytes(b, x, y, w, h)
+	return x, y, w, h, nil
 }
 
 // ─── Rich-span layout ──────────────────────────────────────────────────────
