@@ -44,6 +44,16 @@ func (d *Document) RegisterFont(name, path string) error {
 
 	switch format {
 	case fontFormatTTF:
+		if d.fontCache != nil {
+			f, err := d.fontCache.font(path)
+			if err == nil {
+				err = d.pdf.AddTTFFontParsed(name, f)
+			}
+			if err != nil {
+				return fmt.Errorf("pdf: register font %q from %q: %w", name, path, err)
+			}
+			return nil
+		}
 		if err := d.pdf.AddTTFFont(name, path); err != nil {
 			return fmt.Errorf("pdf: register font %q from %q: %w", name, path, err)
 		}

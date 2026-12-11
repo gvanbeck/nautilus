@@ -82,6 +82,18 @@ type Config struct {
 	// current line, each next piece a full line.  When false such a word
 	// overflows on a line of its own.
 	SplitLongWords bool
+
+	// FontCache, when set, provides the fonts RegisterFont loads: a font
+	// file is parsed once for all documents sharing the cache instead of
+	// once per document.  See FontCache.
+	FontCache *FontCache
+
+	// Workers caps the goroutines that build and compress the page contents
+	// and fonts while the PDF is written (Save, Output); the result is the
+	// same for every value.  Zero uses runtime.GOMAXPROCS(0); 1 writes on
+	// the calling goroutine only, for a program that already makes many
+	// documents side by side.
+	Workers int
 }
 
 // Document represents a single PDF document.
@@ -122,6 +134,7 @@ type Document struct {
 	lineHeightFactor float64
 	spaceShrinkage   float64
 	splitLongWords   bool
+	fontCache        *FontCache
 	pageSize         PageSize
 	margins          Margins
 
@@ -163,6 +176,9 @@ func New(cfg Config) (*Document, error) {
 	if cfg.SpaceShrinkage < 0 {
 		return nil, fmt.Errorf("pdf: SpaceShrinkage must not be negative, got %f", cfg.SpaceShrinkage)
 	}
+	if cfg.Workers < 0 {
+		return nil, fmt.Errorf("pdf: Workers must not be negative, got %d", cfg.Workers)
+	}
 
 	d := &Document{
 		resolver:         cfg.EmojiResolver,
@@ -170,6 +186,7 @@ func New(cfg Config) (*Document, error) {
 		lineHeightFactor: cfg.LineHeightFactor,
 		spaceShrinkage:   cfg.SpaceShrinkage,
 		splitLongWords:   cfg.SplitLongWords,
+		fontCache:        cfg.FontCache,
 		pageSize:         cfg.PageSize,
 		margins:          cfg.Margins,
 	}
@@ -180,6 +197,7 @@ func New(cfg Config) (*Document, error) {
 			H: cfg.PageSize.Height,
 		},
 	})
+	d.pdf.SetWriteWorkers(cfg.Workers)
 
 	return d, nil
 }
