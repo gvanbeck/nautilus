@@ -184,6 +184,9 @@ func (d *Document) emojiPieces(cluster string) []emojiPiece {
 	if p, ok := d.resolver.Resolve(cluster); ok {
 		return []emojiPiece{{text: cluster, path: p}}
 	}
+	if d.emojiTextFallbk {
+		return d.emojiRuns(cluster)
+	}
 	if !strings.Contains(cluster, "\u200d") {
 		return []emojiPiece{{text: cluster, skip: true}}
 	}
@@ -195,6 +198,39 @@ func (d *Document) emojiPieces(cluster string) []emojiPiece {
 		if part != "" {
 			out = append(out, d.emojiPieces(part)...)
 		}
+	}
+	return out
+}
+
+// emojiRuns splits a cluster the resolver does not know whole as emojipy
+// matches text (Config.EmojiTextFallback): from each position the longest run
+// of runes the resolver knows is an image; a rune that starts no such run is
+// text.
+func (d *Document) emojiRuns(cluster string) []emojiPiece {
+	r := []rune(cluster)
+	var out []emojiPiece
+	var text []rune
+	for i := 0; i < len(r); {
+		j := len(r)
+		for ; j > i; j-- {
+			if p, ok := d.resolver.Resolve(string(r[i:j])); ok {
+				if len(text) > 0 {
+					out = append(out, emojiPiece{text: string(text)})
+					text = nil
+				}
+				out = append(out, emojiPiece{text: string(r[i:j]), path: p})
+				break
+			}
+		}
+		if j > i {
+			i = j
+			continue
+		}
+		text = append(text, r[i])
+		i++
+	}
+	if len(text) > 0 {
+		out = append(out, emojiPiece{text: string(text)})
 	}
 	return out
 }

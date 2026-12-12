@@ -83,6 +83,14 @@ type Config struct {
 	// overflows on a line of its own.
 	SplitLongWords bool
 
+	// EmojiTextFallback: an emoji cluster the EmojiResolver does not know
+	// whole is split into the longest runs it knows, drawn as images, and
+	// every other character is drawn as text, as emojipy does (❤ + U+FE0F:
+	// the heart's image, then the variation selector as text; an unknown 🦔
+	// as text). When false an unknown cluster is skipped (a ZWJ sequence
+	// split at its joiners).
+	EmojiTextFallback bool
+
 	// FontCache, when set, provides the fonts RegisterFont loads: a font
 	// file is parsed once for all documents sharing the cache instead of
 	// once per document.  See FontCache.
@@ -135,6 +143,7 @@ type Document struct {
 	lineHeightFactor float64
 	spaceShrinkage   float64
 	splitLongWords   bool
+	emojiTextFallbk  bool
 	fontCache        *FontCache
 	pageSize         PageSize
 	margins          Margins
@@ -191,6 +200,7 @@ func New(cfg Config) (*Document, error) {
 		lineHeightFactor: cfg.LineHeightFactor,
 		spaceShrinkage:   cfg.SpaceShrinkage,
 		splitLongWords:   cfg.SplitLongWords,
+		emojiTextFallbk:  cfg.EmojiTextFallback,
 		fontCache:        cfg.FontCache,
 		pageSize:         cfg.PageSize,
 		margins:          cfg.Margins,
