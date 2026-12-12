@@ -190,8 +190,10 @@ type Cell struct {
 
 	// wrapped are the lines of Text as a row split cut them: measured and
 	// drawn as they are, not wrapped again (a line ended by an empty split
-	// piece keeps its space, see LineShrink).
-	wrapped []string
+	// piece keeps its space, see LineShrink). wrappedBreak tells per line
+	// whether an explicit line break ends it (TableConfig.SplitAfterBreakBlank).
+	wrapped      []string
+	wrappedBreak []bool
 }
 
 // CellDrawer draws content of its own into a table cell: x, y is the top-left
@@ -270,6 +272,13 @@ type TableConfig struct {
 	// ascent below it.  Row heights do not change; the text moves down by
 	// font size minus ascent.  Rotate90 cells keep the ascent.
 	FontSizeBaseline bool
+
+	// SplitAfterBreakBlank: when a row split (Row.SplitInRow) cuts a cell's
+	// text right after an explicit line break (\n), the moved part starts
+	// with an empty line, as ReportLab's Paragraph.split does: it rebuilds
+	// the second part from the fragments of its lines, and the break that
+	// ended the first part opens it again.
+	SplitAfterBreakBlank bool
 
 	// PageBottom is the lowest Y coordinate content may occupy before the
 	// table flows to the next page.  Typically doc.PageHeight() - bottomMargin.
@@ -596,7 +605,7 @@ func (p *PreparedTable) SplitRow(g int, availH float64) (head, tail *Table, ok b
 		hc.Style.Border.Bottom, tc.Style.Border.Top = NoBorder, NoBorder
 		tc.Image, tc.Text, tc.Spans = nil, "", nil
 		if pc.cell.Image == nil && pc.cell.Spans != nil {
-			lines, err := p.t.doc.wrapSpans(pc.cell.Spans, pc.width-st.Padding.Left-st.Padding.Right, fs, fn)
+			lines, breaks, err := p.t.doc.wrapSpansBreaks(pc.cell.Spans, pc.width-st.Padding.Left-st.Padding.Right, fs, fn)
 			if err != nil {
 				return nil, nil, false
 			}
@@ -608,39 +617,55 @@ func (p *PreparedTable) SplitRow(g int, availH float64) (head, tail *Table, ok b
 			hc.Spans = spansOfLines(lines[:n])
 			headH = max(headH, float64(n)*lh+pad)
 			if len(lines) > n {
-				tc.Spans = spansOfLines(lines[n:])
-				tailH = max(tailH, float64(len(lines)-n)*lh+pad)
+				rest := lines[n:]
+				if p.t.cfg.SplitAfterBreakBlank && breaks[n-1] {
+					rest = append([][]spanRun{nil}, rest...)
+				}
+				tc.Spans = spansOfLines(rest)
+				tailH = max(tailH, float64(len(rest))*lh+pad)
 				moved = true
 			}
 		} else if pc.cell.Image == nil && pc.cell.Text != "" {
-			lines := pc.cell.wrapped
-			for _, para := range strings.Split(pc.cell.Text, "\n") {
+			lines, breaks := pc.cell.wrapped, pc.cell.wrappedBreak
+			paras := strings.Split(pc.cell.Text, "\n")
+			for i, para := range paras {
 				if pc.cell.wrapped != nil {
 					break
 				}
+				var wl []string
 				if st.NoWrap {
-					lines = append(lines, para)
-					continue
-				}
-				wl, err := p.t.doc.wrapLine(para, pc.width-st.Padding.Left-st.Padding.Right)
-				if err != nil || len(wl) == 0 {
 					wl = []string{para}
+				} else {
+					var err error
+					wl, err = p.t.doc.wrapLine(para, pc.width-st.Padding.Left-st.Padding.Right)
+					if err != nil || len(wl) == 0 {
+						wl = []string{para}
+					}
 				}
 				lines = append(lines, wl...)
+				for j := range wl {
+					breaks = append(breaks, j == len(wl)-1 && i < len(paras)-1)
+				}
 			}
 			n := int((availH - pad) / lh)
 			if n < 1 {
 				return nil, nil, false
 			}
 			n = min(n, len(lines))
+			rest, restBreak := lines[n:], breaks[n:]
+			if len(rest) > 0 && p.t.cfg.SplitAfterBreakBlank && n <= len(breaks) && breaks[n-1] {
+				rest = append([]string{""}, rest...)
+				restBreak = append([]bool{true}, restBreak...)
+			}
 			hc.Text = strings.Join(lines[:n], "\n")
-			tc.Text = strings.Join(lines[n:], "\n")
+			tc.Text = strings.Join(rest, "\n")
 			if !st.NoWrap {
-				hc.wrapped, tc.wrapped = lines[:n:n], lines[n:]
+				hc.wrapped, tc.wrapped = lines[:n:n], rest
+				hc.wrappedBreak, tc.wrappedBreak = breaks[:n:n], restBreak
 			}
 			headH = max(headH, float64(n)*lh+pad)
-			if len(lines) > n {
-				tailH = max(tailH, float64(len(lines)-n)*lh+pad)
+			if len(rest) > 0 {
+				tailH = max(tailH, float64(len(rest))*lh+pad)
 				moved = true
 			}
 		}
@@ -1633,6 +1658,13 @@ func (d *Document) splitSpanWord(w spanWord, lineWidth, maxWidth, size float64) 
 //
 // The active font is left at the last measured run.
 func (d *Document) wrapSpans(spans []RichSpan, contentW, defSize float64, defFont string) ([][]spanRun, error) {
+	lines, _, err := d.wrapSpansBreaks(spans, contentW, defSize, defFont)
+	return lines, err
+}
+
+// wrapSpansBreaks is wrapSpans, and per line whether an explicit line break
+// (\n) ends it.
+func (d *Document) wrapSpansBreaks(spans []RichSpan, contentW, defSize float64, defFont string) ([][]spanRun, []bool, error) {
 	// ── Step 1: words of fragments, split at whitespace and newlines ──────
 	var words []spanWord
 	open := false       // the last word continues into the next span
@@ -1681,17 +1713,20 @@ func (d *Document) wrapSpans(spans []RichSpan, contentW, defSize float64, defFon
 	}
 
 	if len(words) == 0 {
-		return [][]spanRun{nil}, nil
+		return [][]spanRun{nil}, []bool{false}, nil
 	}
 
 	// ── Step 2: word-wrap into lines ──────────────────────────────────────
 	var lines [][]spanRun
+	var breaks []bool
 	var curLine []spanRun
 	curWidth := 0.0
 	spacesWidth := 0.0 // the separating spaces on the current line
 
-	flushLine := func() {
+	// hard: an explicit line break ends the line.
+	flushLine := func(hard bool) {
 		lines = append(lines, curLine)
+		breaks = append(breaks, hard)
 		curLine = nil
 		curWidth = 0.0
 		spacesWidth = 0.0
@@ -1700,7 +1735,7 @@ func (d *Document) wrapSpans(spans []RichSpan, contentW, defSize float64, defFon
 	for i := 0; i < len(words); i++ {
 		w := words[i]
 		if w.isBreak {
-			flushLine()
+			flushLine(true)
 			continue
 		}
 
@@ -1734,7 +1769,7 @@ func (d *Document) wrapSpans(spans []RichSpan, contentW, defSize float64, defFon
 				w, wordWidth = first, d.spanWordWidth(first, defSize)
 				d.appendSpanWord(&curLine, w)
 			}
-			flushLine()
+			flushLine(false)
 			rest := make([]spanWord, 0, len(pieces)-1+len(words)-i-1)
 			rest = append(rest, pieces[1:]...)
 			rest = append(rest, words[i+1:]...)
@@ -1742,7 +1777,7 @@ func (d *Document) wrapSpans(spans []RichSpan, contentW, defSize float64, defFon
 			continue
 		}
 		if len(curLine) > 0 && tooWide {
-			flushLine()
+			flushLine(false)
 			spaceWidth = 0
 		}
 
@@ -1751,8 +1786,8 @@ func (d *Document) wrapSpans(spans []RichSpan, contentW, defSize float64, defFon
 		spacesWidth += spaceWidth
 	}
 
-	flushLine()
-	return lines, nil
+	flushLine(false)
+	return lines, breaks, nil
 }
 
 // WrapSpans lays out spans as a table cell does at maxWidth: one entry per
