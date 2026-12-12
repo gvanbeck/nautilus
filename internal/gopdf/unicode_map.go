@@ -3,6 +3,7 @@ package gopdf
 import (
 	"fmt"
 	"io"
+	"unicode/utf16"
 )
 
 // UnicodeMap unicode map
@@ -69,7 +70,6 @@ func (u *UnicodeMap) write(w io.Writer, objID int) error {
 	buff.WriteString("1 begincodespacerange\n")
 	fmt.Fprintf(buff, "<%04X><%04X>\n", lowIndex, hiIndex)
 	buff.WriteString("endcodespacerange\n")
-	fmt.Fprintf(buff, "%d beginbfrange\n", glyphIndexToCharacter.size())
 	// The first rune of each glyph, looked up: searching the list for it
 	// per glyph was quadratic in the number of characters used.
 	firstRune := make(map[int]rune, glyphIndexToCharacter.size())
@@ -78,9 +78,23 @@ func (u *UnicodeMap) write(w io.Writer, objID int) error {
 			firstRune[idx] = glyphIndexToCharacter.runes[i]
 		}
 	}
-	indexs := glyphIndexToCharacter.allIndexs()
+	// DEVIATION FROM UPSTREAM: glyph 0 (.notdef, every character the font
+	// lacks) gets no mapping, as in ReportLab: one rune for all of them
+	// would put a wrong character in the text. A rune beyond the BMP is
+	// written as its UTF-16 surrogate pair. See VENDOR.md.
+	var indexs []int
+	for _, k := range glyphIndexToCharacter.allIndexs() {
+		if k != 0 {
+			indexs = append(indexs, k)
+		}
+	}
+	fmt.Fprintf(buff, "%d beginbfrange\n", len(indexs))
 	for _, k := range indexs {
-		fmt.Fprintf(buff, "<%04X><%04X><%04X>\n", k, k, firstRune[k])
+		fmt.Fprintf(buff, "<%04X><%04X><", k, k)
+		for _, u := range utf16.Encode([]rune{firstRune[k]}) {
+			fmt.Fprintf(buff, "%04X", u)
+		}
+		buff.WriteString(">\n")
 	}
 	buff.WriteString("endbfrange\n")
 	buff.WriteString(suffix)
