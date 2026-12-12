@@ -202,6 +202,23 @@ func (d *Document) emojiPieces(cluster string) []emojiPiece {
 	return out
 }
 
+// knowsNoEmoji is an EmojiResolver without any emoji.
+type knowsNoEmoji struct{}
+
+func (knowsNoEmoji) Resolve(string) (string, bool) { return "", false }
+
+// withoutEmoji, when on, makes every emoji text until the returned function
+// restores the resolver (CellStyle.NoEmoji): a resolver without emoji and
+// EmojiTextFallback, so each rune is measured and drawn in the font.
+func (d *Document) withoutEmoji(on bool) func() {
+	if !on || d.resolver == nil {
+		return func() {}
+	}
+	res, fb := d.resolver, d.emojiTextFallbk
+	d.resolver, d.emojiTextFallbk = knowsNoEmoji{}, true
+	return func() { d.resolver, d.emojiTextFallbk = res, fb }
+}
+
 // emojiRuns splits a cluster the resolver does not know whole as emojipy
 // matches text (Config.EmojiTextFallback): from each position the longest run
 // of runes the resolver knows is an image; a rune that starts no such run is

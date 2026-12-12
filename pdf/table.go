@@ -97,6 +97,11 @@ type CellStyle struct {
 	// of non-breaking spaces does, instead of truncating it.
 	Overflow bool
 
+	// NoEmoji measures and draws the cell's text without the EmojiResolver:
+	// an emoji is text in the cell's font, as a ReportLab Paragraph without
+	// an emoji converter draws it.
+	NoEmoji bool
+
 	// Rotate90 draws the text turned 90° counter-clockwise, read from bottom
 	// to top: lines wrap at the content height and stack from left to right.
 	// VAlign places each line along the cell (bottom = from the content
@@ -966,6 +971,7 @@ func (t *Table) resolveRowHeights(placed []placedCell) ([]float64, error) {
 // measureCellHeight returns the required outer height (including padding) for pc.
 func (t *Table) measureCellHeight(pc *placedCell) float64 {
 	style := t.resolveStyle(pc.cell, t.rows[pc.row].Background)
+	defer t.doc.withoutEmoji(style.NoEmoji)()
 	contentW := pc.width - style.Padding.Left - style.Padding.Right
 	vPad := style.Padding.Top + style.Padding.Bottom
 	fn, fs := t.effectiveFont(style)
@@ -1075,6 +1081,9 @@ func (t *Table) resolveStyle(cell Cell, rowBg *Color) CellStyle {
 	}
 	if cs.Overflow {
 		s.Overflow = true
+	}
+	if cs.NoEmoji {
+		s.NoEmoji = true
 	}
 	if cs.Rotate90 {
 		s.Rotate90 = true
@@ -1263,6 +1272,7 @@ func (t *Table) renderCellGroup(placed []placedCell, rowH []float64, colX []floa
 //   - style: resolved cell style, used for alignment and padding values.
 //   - lines: text already split into lines (placedCell.lines), or nil.
 func (t *Table) renderCellText(text string, lines []string, contentX, contentY, contentW, cellH float64, style CellStyle) error {
+	defer t.doc.withoutEmoji(style.NoEmoji)()
 	if lines == nil {
 		var err error
 		if lines, err = t.cellLines(text, contentW, style); err != nil {
