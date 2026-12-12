@@ -1190,24 +1190,20 @@ func (t *Table) renderCellGroup(placed []placedCell, rowH []float64, colX []floa
 				return err
 			}
 		}
-		if contentW > 0 {
-			if pc.cell.Spans != nil {
-				if err := t.renderCellSpans(pc.cell.Spans, contentX, contentY, contentW, cellH, style); err != nil {
-					return err
-				}
-			} else if pc.cell.Text != "" && style.Rotate90 {
-				if err := t.renderCellRotated(pc.cell.Text, contentX, contentY, cellH, style); err != nil {
-					return err
-				}
-			} else if pc.cell.Text != "" {
-				if err := t.renderCellText(pc.cell.Text, pc.textLines(), contentX, contentY, contentW, cellH, style); err != nil {
-					return err
-				}
+		switch {
+		case contentW > 0 && pc.cell.Spans != nil:
+			if err := t.renderCellSpans(pc.cell.Spans, contentX, contentY, contentW, cellH, style); err != nil {
+				return err
 			}
-		} else if pc.cell.Text != "" && pc.cell.Spans == nil && style.NoWrap && style.Overflow {
-			// Overflowing lines are drawn whole even without content width,
-			// past the cell edge (a ReportLab Paragraph of non-breaking
-			// spaces in an auto-width table).
+		case contentW > 0 && pc.cell.Text != "" && style.Rotate90:
+			if err := t.renderCellRotated(pc.cell.Text, contentX, contentY, cellH, style); err != nil {
+				return err
+			}
+		case pc.cell.Text != "" && pc.cell.Spans == nil && (contentW > 0 || !style.Rotate90):
+			// Also without content width (a cell narrower than its padding,
+			// or NoWrap with Overflow) the text is drawn from the content
+			// edge, past the cell, as a ReportLab Paragraph whose word does
+			// not fit its width.
 			if err := t.renderCellText(pc.cell.Text, pc.textLines(), contentX, contentY, contentW, cellH, style); err != nil {
 				return err
 			}
@@ -1273,18 +1269,17 @@ func (t *Table) renderCellText(text string, lines []string, contentX, contentY, 
 		lineX := contentX // HAlignLeft / HAlignDefault
 		// A wrapped line wider than the cell shrinks its spaces and starts
 		// at the left edge, whatever the alignment (LineShrink); a NoWrap
-		// line keeps its own width.
+		// line, or one without content width, keeps its own width.
 		w, ws := 0.0, 0.0
-		if !style.NoWrap {
-			var err error
-			if w, ws, err = t.doc.LineShrink(line, contentW); err != nil {
-				return fmt.Errorf("pdf: table cell measure line: %w", err)
-			}
-		} else if style.HAlign == HAlignCenter || style.HAlign == HAlignRight {
-			var err error
-			if w, err = t.doc.measureWord(line); err != nil {
-				return fmt.Errorf("pdf: table cell measure line: %w", err)
-			}
+		var err error
+		switch {
+		case !style.NoWrap && contentW > 0:
+			w, ws, err = t.doc.LineShrink(line, contentW)
+		case style.HAlign == HAlignCenter || style.HAlign == HAlignRight:
+			w, err = t.doc.measureWord(line)
+		}
+		if err != nil {
+			return fmt.Errorf("pdf: table cell measure line: %w", err)
 		}
 		if ws == 0 {
 			switch style.HAlign {
