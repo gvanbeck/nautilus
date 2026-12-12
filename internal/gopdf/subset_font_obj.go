@@ -26,6 +26,10 @@ type SubsetFontObj struct {
 	ttfFontOption         TtfOption
 	funcKernOverride      FuncKernOverride
 	funcGetRoot           func() *GoPdf
+
+	// missing are the characters outside the cmap, drawn as missingGlyph
+	// (ADDED RELATIVE TO UPSTREAM, see AddChars).
+	missing map[rune]bool
 }
 
 func (s *SubsetFontObj) init(funcGetRoot func() *GoPdf) {
@@ -148,12 +152,16 @@ func (s *SubsetFontObj) AddChars(txt string) (string, error) {
 			// DEVIATION FROM UPSTREAM: no rune substitution. Upstream
 			// replaced the character via OnGlyphNotFoundSubstitute (a space
 			// by default), which made both the drawn glyph and the width
-			// differ. Reportlab maps a character outside the cmap to glyph 0
-			// (.notdef) and counts glyph 0's width. Empirically confirmed:
-			// splitString("A中B") -> codes [65, 0, 66], and
-			// stringWidth("A中B") - stringWidth("AB") == defaultWidth*0.001*size.
-			// See VENDOR.md.
-			s.CharacterToGlyphIndex.Set(runeValue, 0)
+			// differ. Reportlab draws a character outside the cmap as code
+			// 0, i.e. as U+0000 (missingGlyph), and measures it with glyph
+			// 0's width. Empirically confirmed: splitString("A中B") -> codes
+			// [65, 0, 66], and stringWidth("A中B") - stringWidth("AB") ==
+			// defaultWidth*0.001*size. See VENDOR.md.
+			s.CharacterToGlyphIndex.Set(runeValue, s.missingGlyph())
+			if s.missing == nil {
+				s.missing = map[rune]bool{}
+			}
+			s.missing[runeValue] = true
 			continue
 		} else if err != nil {
 			return "", err
@@ -236,9 +244,35 @@ func (s *SubsetFontObj) CharIndex(r rune) (uint, error) {
 func (s *SubsetFontObj) CharWidth(r rune) (float64, error) {
 	glyIndex, ok := s.CharacterToGlyphIndex.Val(r)
 	if ok {
-		return s.GlyphIndexToPdfWidth(glyIndex), nil
+		return s.measureWidth(r, glyIndex), nil
 	}
 	return 0, ErrCharNotFound
+}
+
+// measureWidth is the width of r drawn as glyph g, in 1/1000 em, as reportlab
+// measures it: a character outside the cmap counts glyph 0's width
+// (DefaultWidth), whatever glyph draws it.
+//
+// ADDED RELATIVE TO UPSTREAM.
+func (s *SubsetFontObj) measureWidth(r rune, g uint) float64 {
+	if s.missing[r] {
+		return s.DefaultWidth()
+	}
+	return s.GlyphIndexToPdfWidth(g)
+}
+
+// missingGlyph draws every character outside the cmap: the glyph of U+0000
+// when the font maps it, else glyph 0 (.notdef). Reportlab puts such a
+// character on code 0 of its subset, which is U+0000; its width in /Widths
+// is that of U+0000 (0 in Calibri: the character takes no room on the page),
+// or glyph 0's when the font lacks U+0000 (a box in Arial).
+//
+// ADDED RELATIVE TO UPSTREAM.
+func (s *SubsetFontObj) missingGlyph() uint {
+	if g, err := s.CharCodeToGlyphIndex(0); err == nil {
+		return g
+	}
+	return 0
 }
 
 func (s *SubsetFontObj) getType() string {

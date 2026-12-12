@@ -78,13 +78,14 @@ func (u *UnicodeMap) write(w io.Writer, objID int) error {
 			firstRune[idx] = glyphIndexToCharacter.runes[i]
 		}
 	}
-	// DEVIATION FROM UPSTREAM: glyph 0 (.notdef, every character the font
-	// lacks) gets no mapping, as in ReportLab: one rune for all of them
-	// would put a wrong character in the text. A rune beyond the BMP is
-	// written as its UTF-16 surrogate pair. See VENDOR.md.
+	// DEVIATION FROM UPSTREAM: the glyph that draws every character the
+	// font lacks (missingGlyph) gets no mapping, as in ReportLab: one rune
+	// for all of them would put a wrong character in the text. A rune beyond
+	// the BMP is written as its UTF-16 surrogate pair. See VENDOR.md.
+	missing := int(u.PtrToSubsetFontObj.missingGlyph())
 	var indexs []int
 	for _, k := range glyphIndexToCharacter.allIndexs() {
-		if k != 0 {
+		if k != missing {
 			indexs = append(indexs, k)
 		}
 	}

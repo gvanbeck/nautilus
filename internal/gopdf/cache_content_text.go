@@ -371,7 +371,7 @@ func sumGlyphWidths(f *SubsetFontObj, text string, fontSize float64, charSpacing
 		}
 
 		// CharWidth(r) without looking r up a second time.
-		width := f.GlyphIndexToPdfWidth(glyphindex)
+		width := f.measureWidth(r, glyphindex)
 
 		sumWidth += width + float64(pairvalPdfUnit) + float64(spaceWidthPdfUnit)
 		leftRune = r
