@@ -639,7 +639,7 @@ func (p *PreparedTable) SplitRow(g int, availH float64) (head, tail *Table, ok b
 					wl = []string{para}
 				} else {
 					var err error
-					wl, err = p.t.doc.wrapLine(para, pc.width-st.Padding.Left-st.Padding.Right)
+					wl, err = p.t.doc.wrapLine(para, cellWrapWidth(pc.width-st.Padding.Left-st.Padding.Right))
 					if err != nil || len(wl) == 0 {
 						wl = []string{para}
 					}
@@ -1459,7 +1459,7 @@ func (t *Table) cellLines(text string, contentW float64, style CellStyle) ([]str
 		case style.NoWrap:
 			lines = append(lines, t.truncateLine(para, contentW))
 		default:
-			wrapped, err := t.doc.wrapLine(para, contentW)
+			wrapped, err := t.doc.wrapLine(para, cellWrapWidth(contentW))
 			if err != nil {
 				return nil, err
 			}
@@ -1468,6 +1468,12 @@ func (t *Table) cellLines(text string, contentW float64, style CellStyle) ([]str
 	}
 	return lines, nil
 }
+
+// cellWrapWidth is the width a cell wraps its text to: a cell narrower than
+// its padding still wraps as a ReportLab Paragraph does (every word on its own
+// line, and with SplitLongWords every character), not "no wrapping" as
+// wrapLine takes a width of 0 or less.
+func cellWrapWidth(w float64) float64 { return max(w, 1e-9) }
 
 // truncateLine shortens line rune by rune until it fits maxW (NoWrap).
 func (t *Table) truncateLine(line string, maxW float64) string {
