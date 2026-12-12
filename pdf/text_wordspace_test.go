@@ -71,6 +71,16 @@ func TestSplitRow_KeepsWrappedLines(t *testing.T) {
 	if !slices.Contains(tl.rows[0].Cells[0].wrapped, head+" ") || len(h.rows[0].Cells[0].wrapped) != 3 {
 		t.Errorf("head %q, tail %q: want 3 lines and %q kept", h.rows[0].Cells[0].wrapped, tl.rows[0].Cells[0].wrapped, head+" ")
 	}
+	// Also in a row of fixed height, which is never measured, the tail draws
+	// those lines.
+	tl.rows[0].Height = 100
+	tp, err := tl.Prepare()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lines := tp.placed[0].textLines(); !slices.Contains(lines, head+" ") {
+		t.Errorf("drawn lines of the tail %q, want %q kept", lines, head+" ")
+	}
 }
 
 // A table cell draws a wrapped line wider than its content width with shrunk

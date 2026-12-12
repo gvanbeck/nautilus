@@ -675,6 +675,16 @@ type placedCell struct {
 	lines []string
 }
 
+// textLines are the lines renderCellText draws without wrapping again: those
+// measureCellHeight kept, or those a row split cut (a row of fixed height is
+// never measured).
+func (pc placedCell) textLines() []string {
+	if pc.lines != nil {
+		return pc.lines
+	}
+	return pc.cell.wrapped
+}
+
 // Overlay is a cell drawn on top of a row from column Col (0-based), over
 // whatever cells lie beneath, after them: its background, text and borders
 // cover theirs.  It spans Cell.ColSpan columns and Cell.RowSpan rows (cut at
@@ -1190,7 +1200,7 @@ func (t *Table) renderCellGroup(placed []placedCell, rowH []float64, colX []floa
 					return err
 				}
 			} else if pc.cell.Text != "" {
-				if err := t.renderCellText(pc.cell.Text, pc.lines, contentX, contentY, contentW, cellH, style); err != nil {
+				if err := t.renderCellText(pc.cell.Text, pc.textLines(), contentX, contentY, contentW, cellH, style); err != nil {
 					return err
 				}
 			}
@@ -1198,7 +1208,7 @@ func (t *Table) renderCellGroup(placed []placedCell, rowH []float64, colX []floa
 			// Overflowing lines are drawn whole even without content width,
 			// past the cell edge (a ReportLab Paragraph of non-breaking
 			// spaces in an auto-width table).
-			if err := t.renderCellText(pc.cell.Text, pc.lines, contentX, contentY, contentW, cellH, style); err != nil {
+			if err := t.renderCellText(pc.cell.Text, pc.textLines(), contentX, contentY, contentW, cellH, style); err != nil {
 				return err
 			}
 		}
