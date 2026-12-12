@@ -262,6 +262,13 @@ func isBreakSpace(r rune) bool { return r != '\u00a0' && unicode.IsSpace(r) }
 // other than the no-break space; with SplitLongWords a word wider than
 // maxWidth is split by character.
 func (d *Document) wrapLine(text string, maxWidth float64) ([]string, error) {
+	return d.wrapLineFrags(text, maxWidth, false)
+}
+
+// wrapLineFrags is wrapLine; with frags the text stands for a ReportLab
+// paragraph of several fragments (CellStyle.FragParagraph), where an empty
+// first piece of a split long word does not end the line with its space.
+func (d *Document) wrapLineFrags(text string, maxWidth float64, frags bool) ([]string, error) {
 	if maxWidth <= 0 || text == "" {
 		return []string{text}, nil
 	}
@@ -347,7 +354,7 @@ func (d *Document) wrapLine(text string, maxWidth float64) ([]string, error) {
 			// An empty first piece stays as a word, as in reportlab: the line
 			// then ends with its space and may be wider than maxWidth
 			// (LineShrink).
-			if pieces[0] != "" || len(currentWords) > 0 {
+			if pieces[0] != "" || len(currentWords) > 0 && !frags {
 				currentWords = append(currentWords, pieces[0])
 			}
 			flush()

@@ -97,6 +97,12 @@ type CellStyle struct {
 	// of non-breaking spaces does, instead of truncating it.
 	Overflow bool
 
+	// FragParagraph: the cell's text stands for a ReportLab paragraph of
+	// several fragments (markup, an entity, a line break): when no character
+	// of a long word fits after a line's last space, that space does not end
+	// the line, so the line does not shrink (see LineShrink).
+	FragParagraph bool
+
 	// NoEmoji measures and draws the cell's text without the EmojiResolver:
 	// an emoji is text in the cell's font, as a ReportLab Paragraph without
 	// an emoji converter draws it.
@@ -644,7 +650,7 @@ func (p *PreparedTable) SplitRow(g int, availH float64) (head, tail *Table, ok b
 					wl = []string{para}
 				} else {
 					var err error
-					wl, err = p.t.doc.wrapLine(para, cellWrapWidth(pc.width-st.Padding.Left-st.Padding.Right))
+					wl, err = p.t.doc.wrapLineFrags(para, cellWrapWidth(pc.width-st.Padding.Left-st.Padding.Right), st.FragParagraph)
 					if err != nil || len(wl) == 0 {
 						wl = []string{para}
 					}
@@ -1085,6 +1091,9 @@ func (t *Table) resolveStyle(cell Cell, rowBg *Color) CellStyle {
 	if cs.NoEmoji {
 		s.NoEmoji = true
 	}
+	if cs.FragParagraph {
+		s.FragParagraph = true
+	}
 	if cs.Rotate90 {
 		s.Rotate90 = true
 		s.RotatedLeft = cs.RotatedLeft
@@ -1469,7 +1478,7 @@ func (t *Table) cellLines(text string, contentW float64, style CellStyle) ([]str
 		case style.NoWrap:
 			lines = append(lines, t.truncateLine(para, contentW))
 		default:
-			wrapped, err := t.doc.wrapLine(para, cellWrapWidth(contentW))
+			wrapped, err := t.doc.wrapLineFrags(para, cellWrapWidth(contentW), style.FragParagraph)
 			if err != nil {
 				return nil, err
 			}

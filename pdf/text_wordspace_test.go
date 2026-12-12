@@ -106,3 +106,21 @@ func TestRenderCellText_ShrunkLine(t *testing.T) {
 		t.Errorf("text positions %q, want the shrunk centred line to start at x=30", xs)
 	}
 }
+
+// In a FragParagraph cell (a ReportLab paragraph of several fragments) the
+// empty first piece leaves no space at the line's end: the line fits and does
+// not shrink.
+func TestCellLines_FragParagraph(t *testing.T) {
+	doc := splitDoc(t)
+	head := "Utilise le dossier"
+	hw, _ := doc.MeasureText(head)
+	sw, _ := doc.MeasureText(" ")
+	tbl := doc.NewTable(TableConfig{ColWidths: []float64{hw + sw/2}})
+	text := head + " " + strings.Repeat("d", 40)
+	for frags, want := range map[bool]string{false: head + " ", true: head} {
+		lines, err := tbl.cellLines(text, hw+sw/2, CellStyle{FragParagraph: frags})
+		if err != nil || len(lines) < 2 || lines[0] != want {
+			t.Errorf("FragParagraph %v: %q %v, want %q first", frags, lines, err, want)
+		}
+	}
+}
