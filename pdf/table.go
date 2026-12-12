@@ -270,7 +270,9 @@ type TableConfig struct {
 	// below the top of the text, as a ReportLab Paragraph does by default
 	// (rl_config.paraFontSizeHeightOffset), instead of the font's typographic
 	// ascent below it.  Row heights do not change; the text moves down by
-	// font size minus ascent.  Rotate90 cells keep the ascent.
+	// font size minus ascent.  In a Rotate90 cell the first baseline lies one
+	// font size from the left of the rotated block (the top of the turned
+	// Paragraph) instead of one ascent.
 	FontSizeBaseline bool
 
 	// SplitAfterBreakBlank: when a row split (Row.SplitInRow) cuts a cell's
@@ -1402,6 +1404,9 @@ func (t *Table) rotatedLines(text string, contentX, contentY, cellH float64, sty
 	}
 	lh := t.lineHeight()
 	ascent := t.doc.pdf.TypoAscender()
+	if t.cfg.FontSizeBaseline {
+		_, ascent = t.effectiveFont(style)
+	}
 	bottom := contentY + innerH
 	out := make([]rotatedLine, 0, len(lines))
 	for i, line := range lines {

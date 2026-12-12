@@ -57,7 +57,8 @@ func TestRotatedLines(t *testing.T) {
 
 // TableConfig.FontSizeBaseline puts the first baseline one font size below the
 // top of the text instead of the typographic ascent: horizontal lines shift
-// down by the difference; a Rotate90 line keeps the ascent.
+// down by the difference, and a Rotate90 line lies one font size from the left
+// of its block (without it, one ascent).
 func TestFontSizeBaseline(t *testing.T) {
 	doc := spanDoc(t)
 	st := CellStyle{FontName: "regular", FontSize: 10}
@@ -75,8 +76,11 @@ func TestFontSizeBaseline(t *testing.T) {
 	}
 	rot := CellStyle{Rotate90: true, VAlign: VAlignBottom, FontName: "regular", FontSize: 10}
 	lines, err := rl.rotatedLines("aaa", 100, 10, 50, rot)
-	if err != nil || len(lines) != 1 || math.Abs(lines[0].x-(100+ascent)) > 1e-9 {
-		t.Errorf("rotated line = %+v %v, want x at 100 + ascent", lines, err)
+	if err != nil || len(lines) != 1 || math.Abs(lines[0].x-110) > 1e-9 {
+		t.Errorf("rotated line = %+v %v, want x at 100 + font size", lines, err)
+	}
+	if lines, err = plain.rotatedLines("aaa", 100, 10, 50, rot); err != nil || len(lines) != 1 || math.Abs(lines[0].x-(100+ascent)) > 1e-9 {
+		t.Errorf("rotated line without FontSizeBaseline = %+v %v, want x at 100 + ascent", lines, err)
 	}
 }
 
