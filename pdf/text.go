@@ -43,15 +43,17 @@ func (d *Document) WriteLine(text string, x, y float64) (float64, error) {
 // much each of its spaces shrinks when the line is wider than width: as
 // reportlab draws a line with negative extra space (_leftDrawParaLine:
 // setWordSpace(extraspace / nSpaces), a no-break space counted as a space).
-// ws is 0 when the line fits or has no space. Such a line comes from
-// SpaceShrinkage, or from SplitLongWords when no character of the long word
-// fits after the line's last space.
+// ws is 0 when the line fits or has no space between words. Such a line
+// comes from SpaceShrinkage, or from SplitLongWords when no character of the
+// long word fits after the line's last space: that space ends the line, counts
+// in its width, but is no gap (reportlab keeps no empty word).
 func (d *Document) LineShrink(line string, width float64) (lw, ws float64, err error) {
 	lw, err = d.measureWord(line)
 	if err != nil {
 		return 0, 0, err
 	}
-	n := strings.Count(line, " ") + strings.Count(line, "\u00a0")
+	words := strings.TrimSuffix(line, " ")
+	n := strings.Count(words, " ") + strings.Count(words, "\u00a0")
 	if width-lw > -1e-8 || n == 0 {
 		return lw, 0, nil
 	}
@@ -59,12 +61,14 @@ func (d *Document) LineShrink(line string, width float64) (lw, ws float64, err e
 }
 
 // WriteLineSpaced draws line from x as WriteLine, with ws added after every
-// space and no-break space (a negative ws shrinks them, see LineShrink).
-// Returns the X coordinate after the line.
+// space and no-break space between words (a negative ws shrinks them, see
+// LineShrink); a space that ends the line is not drawn. Returns the X
+// coordinate after the line.
 func (d *Document) WriteLineSpaced(line string, x, y, ws float64) (float64, error) {
 	if ws == 0 {
 		return d.WriteLine(line, x, y)
 	}
+	line = strings.TrimSuffix(line, " ")
 	start := 0
 	for i, r := range line {
 		if r != ' ' && r != '\u00a0' {

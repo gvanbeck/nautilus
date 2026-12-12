@@ -4,14 +4,16 @@ import (
 	"bytes"
 	"math"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
 
 // When not even the first character of a long word fits after the line's
-// last space, reportlab keeps the empty first piece: the line ends with its
-// space, is wider than the width, and is drawn with every space shrunk by the
-// excess / number of spaces (setWordSpace), from the left edge.
+// last space, reportlab ends the line there: its width counts that space, so
+// it is wider than the width, and it is drawn with every space between its
+// words shrunk by the excess / number of those spaces (setWordSpace), from
+// the left edge; the space at the end is no gap.
 func TestWrapLine_EmptyFirstPiece(t *testing.T) {
 	doc := splitDoc(t)
 	head := "Utilise le dossier"
@@ -29,8 +31,8 @@ func TestWrapLine_EmptyFirstPiece(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if math.Abs(lw-(hw+sw)) > 1e-9 || math.Abs(ws-(width-lw)/3) > 1e-9 {
-		t.Errorf("LineShrink = %v, %v, want %v, %v", lw, ws, hw+sw, (width-lw)/3)
+	if math.Abs(lw-(hw+sw)) > 1e-9 || math.Abs(ws-(width-lw)/2) > 1e-9 {
+		t.Errorf("LineShrink = %v, %v, want %v, %v", lw, ws, hw+sw, (width-lw)/2)
 	}
 	if _, ws, _ := doc.LineShrink(head, width); ws != 0 {
 		t.Errorf("a line that fits shrinks by %v", ws)
@@ -40,8 +42,34 @@ func TestWrapLine_EmptyFirstPiece(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if math.Abs(end-(20+width)) > 1e-6 {
-		t.Errorf("shrunk line ends at %v, want %v", end, 20+width)
+	if math.Abs(end-(20+width-sw)) > 1e-6 {
+		t.Errorf("shrunk line ends at %v, want %v", end, 20+width-sw)
+	}
+}
+
+// A row split keeps the wrapped lines of both parts: the line that ends with
+// the space before a split long word is not wrapped again (which would drop
+// that space, and with it the shrink).
+func TestSplitRow_KeepsWrappedLines(t *testing.T) {
+	doc := splitDoc(t)
+	head := "Utilise le dossier"
+	hw, _ := doc.MeasureText(head)
+	sw, _ := doc.MeasureText(" ")
+	contentW := hw + sw/2
+	text := strings.Repeat("een twee drie ", 12) + head + " " + strings.Repeat("d", 40)
+	tbl := doc.NewTable(TableConfig{ColWidths: []float64{contentW + 4},
+		DefaultCellStyle: CellStyle{FontName: "regular", FontSize: 10, Padding: Padding{Left: 2, Right: 2}}})
+	tbl.AddRow(Row{SplitInRow: true, Cells: []Cell{{Text: text}}})
+	prep, err := tbl.Prepare()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, tl, ok := prep.SplitRow(0, 3*doc.lineHeight())
+	if !ok {
+		t.Fatal("not split")
+	}
+	if !slices.Contains(tl.rows[0].Cells[0].wrapped, head+" ") || len(h.rows[0].Cells[0].wrapped) != 3 {
+		t.Errorf("head %q, tail %q: want 3 lines and %q kept", h.rows[0].Cells[0].wrapped, tl.rows[0].Cells[0].wrapped, head+" ")
 	}
 }
 

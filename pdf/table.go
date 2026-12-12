@@ -187,6 +187,11 @@ type Cell struct {
 	// (as a ReportLab Flowable in a table cell).  It takes no part in the
 	// row height.
 	Draw CellDrawer
+
+	// wrapped are the lines of Text as a row split cut them: measured and
+	// drawn as they are, not wrapped again (a line ended by an empty split
+	// piece keeps its space, see LineShrink).
+	wrapped []string
 }
 
 // CellDrawer draws content of its own into a table cell: x, y is the top-left
@@ -608,8 +613,11 @@ func (p *PreparedTable) SplitRow(g int, availH float64) (head, tail *Table, ok b
 				moved = true
 			}
 		} else if pc.cell.Image == nil && pc.cell.Text != "" {
-			var lines []string
+			lines := pc.cell.wrapped
 			for _, para := range strings.Split(pc.cell.Text, "\n") {
+				if pc.cell.wrapped != nil {
+					break
+				}
 				if st.NoWrap {
 					lines = append(lines, para)
 					continue
@@ -627,6 +635,9 @@ func (p *PreparedTable) SplitRow(g int, availH float64) (head, tail *Table, ok b
 			n = min(n, len(lines))
 			hc.Text = strings.Join(lines[:n], "\n")
 			tc.Text = strings.Join(lines[n:], "\n")
+			if !st.NoWrap {
+				hc.wrapped, tc.wrapped = lines[:n:n], lines[n:]
+			}
 			headH = max(headH, float64(n)*lh+pad)
 			if len(lines) > n {
 				tailH = max(tailH, float64(len(lines)-n)*lh+pad)
@@ -952,6 +963,12 @@ func (t *Table) measureCellHeight(pc *placedCell) float64 {
 
 	if style.NoWrap {
 		return float64(strings.Count(pc.cell.Text, "\n")+1)*t.lineHeight() + vPad
+	}
+
+	// Lines cut by a row split are drawn as they are.
+	if pc.cell.wrapped != nil {
+		pc.lines = pc.cell.wrapped
+		return float64(len(pc.lines))*t.lineHeight() + vPad
 	}
 
 	// The lines renderCellText draws, which measureLines counted.
