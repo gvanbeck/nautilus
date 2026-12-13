@@ -60,6 +60,11 @@ func (f *LayoutFrame) availHeight() float64 {
 	return f.bottomY() - f.curY
 }
 
+// frameFuzz is ReportLab's _FUZZ: a flowable may overshoot the remaining
+// height by this much and still fit, so float sums that land a hair short of
+// an exact fit do not push it to the next page.
+const frameFuzz = 1e-6
+
 // add attempts to place flowable in this frame without splitting it.
 //
 // It calls Wrap to measure the flowable.  If the flowable fits within the
@@ -79,7 +84,7 @@ func (f *LayoutFrame) add(flowable Flowable, doc *pdf.Document) (bool, error) {
 	}
 
 	_, h := flowable.Wrap(doc, avW, avH)
-	if h > avH {
+	if h > avH+frameFuzz {
 		return false, nil
 	}
 
