@@ -293,6 +293,13 @@ type TableConfig struct {
 	// ended the first part opens it again.
 	SplitAfterBreakBlank bool
 
+	// SplitNoOrphans: a row split (Row.SplitInRow) leaves a cell whose lines
+	// do not all fit at least two of them in the first part, or the row does
+	// not split, as ReportLab's Paragraph.split with allowOrphans=0 (its
+	// default): with room for one line (s <= 1) the paragraph refuses to
+	// split and the whole row moves on.
+	SplitNoOrphans bool
+
 	// PageBottom is the lowest Y coordinate content may occupy before the
 	// table flows to the next page.  Typically doc.PageHeight() - bottomMargin.
 	// Defaults to doc.PageHeight() - 60 when 0.
@@ -623,7 +630,7 @@ func (p *PreparedTable) SplitRow(g int, availH float64) (head, tail *Table, ok b
 				return nil, nil, false
 			}
 			n := int((availH - pad) / lh)
-			if n < 1 {
+			if n < 1 || p.orphan(n, len(lines)) {
 				return nil, nil, false
 			}
 			n = min(n, len(lines))
@@ -661,7 +668,7 @@ func (p *PreparedTable) SplitRow(g int, availH float64) (head, tail *Table, ok b
 				}
 			}
 			n := int((availH - pad) / lh)
-			if n < 1 {
+			if n < 1 || p.orphan(n, len(lines)) {
 				return nil, nil, false
 			}
 			n = min(n, len(lines))
@@ -693,6 +700,12 @@ func (p *PreparedTable) SplitRow(g int, availH float64) (head, tail *Table, ok b
 	head.AddRow(hr)
 	tail.AddRow(tr)
 	return head, tail, true
+}
+
+// orphan: with SplitNoOrphans, a cell of total lines that would keep only fit
+// (< 2) of them in the first part of a split, while not all fit.
+func (p *PreparedTable) orphan(fit, total int) bool {
+	return p.t.cfg.SplitNoOrphans && fit < 2 && total > fit
 }
 
 // ─── Internal helpers ──────────────────────────────────────────────────────
