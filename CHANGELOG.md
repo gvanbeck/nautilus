@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ---
 
-## Unreleased
+## v0.4.0 — 2026-12-16
 
 ### New features
 
@@ -53,6 +53,46 @@ All notable changes to this project will be documented in this file.
 - `pdf.NoBorder` (a `BorderSpec` with negative thickness) draws no line, also
   where the table default would draw one.
 
+#### ReportLab compatibility (`pdf`, `pdf/layout`)
+
+Options and behaviour that let a document match a ReportLab (platypus)
+rendering line for line; most are opt-in, so existing output does not change.
+
+- Text: `Config.SpaceShrinkage` lets a line overrun its width by a fraction of its
+  spaces, and a wrapped line that is still too wide shrinks its spaces from
+  the left edge (reportlab's negative word space); `Config.SplitLongWords` splits a
+  word wider than the column by character, where a no-break space does not
+  break; a soft hyphen is not drawn and is a break point with a hyphen.
+- Tables: `TableConfig.LineHeight` and `TableConfig.FontSizeBaseline` (first
+  baseline one font size down, also for `Rotate90` text); `CellStyle.Rotate90`
+  with `CellStyle.RotatedLeft`; `CellStyle.Overflow` draws a `NoWrap` line whole past
+  the cell edge; `Cell.ImageWidth`/`ImageHeight` draw an image at a fixed
+  size; `Row.Overlays` draw a cell on top of a row from its own column, as a
+  later ReportLab SPAN; `Cell.Draw` lets a cell draw content of its own, with
+  `Document.StrokeCircle` for a Bézier circle.
+- Table row splits (`Row.SplitInRow`): spans glue across style changes and
+  keep their underline (`PreparedTable.SplitRow`); a split keeps the lines it
+  wrapped, also in a row of fixed height; `TableConfig.SplitAfterBreakBlank`
+  starts the moved part after an explicit break with an empty line, as
+  `Paragraph.split`; `TableConfig.SplitNoOrphans` splits a cell that does not
+  fit whole only when at least two of its lines stay (allowOrphans=0).
+- Cell paragraphs: `CellStyle.FragParagraph` (a paragraph of several
+  fragments: an empty split piece leaves no space at the line's end) and
+  `CellStyle.NoEmoji` (emoji measured and drawn as text); a cell narrower than
+  its padding wraps and draws its text past the cell, as a ReportLab
+  Paragraph.
+- Emoji: `Config.EmojiTextFallback` splits an unknown emoji cluster the way
+  emojipy matches text (the longest known runs as images, the other runes as
+  text); an unresolved ZWJ sequence is drawn as its resolved parts.
+- Layout: `ParagraphStyle.NoOrphans` keeps a paragraph whole when only one
+  line fits; `Paragraph.Spans` renders styled runs, wrapped and split by line;
+  a flowable may overshoot the frame by 1e-6 pt (ReportLab's `_FUZZ`), so a
+  float sum a hair short of an exact fit no longer opens an empty page.
+- Fonts: a character outside the font is drawn as U+0000 when the font maps
+  it (else glyph 0) and measured with glyph 0's width; the ToUnicode map has
+  no entry for glyph 0 and writes a rune beyond the BMP as a surrogate pair;
+  text positions and `/MediaBox` use ReportLab's `fp_str` instead of `%.2f`.
+
 ### Performance
 
 The output stays byte for byte the same; measured on tables, long text,
@@ -91,6 +131,9 @@ memory allocated by 59–92 %.
 
 ### Fixes
 
+- A page without a content stream (nothing drawn on it) was written with an
+  empty `/Contents` value, a malformed dictionary: poppler then showed the
+  next page's content on it. Such a page now has no `/Contents` key.
 - `Build` gave the wrong total in "page N of M" when the page breaks
   depended on text or tables: its counting pass did not measure text
   (`WriteText` returned y unchanged, `MeasureText` 0) and gave every table
