@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## v0.5.0 — 2026-12-21
+
+### New features
+
+#### Tables (`pdf`)
+
+- `CellStyle.LineHeight`: per-cell line spacing (measure, draw, rotate,
+  split), for cells in another font size than their table.
+
+---
+
 ## v0.4.0 — 2026-12-16
 
 ### New features

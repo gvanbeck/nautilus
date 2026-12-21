@@ -75,6 +75,12 @@ type CellStyle struct {
 	// If 0 the table's DefaultCellStyle.FontSize (or the document default) is used.
 	FontSize float64
 
+	// LineHeight, when > 0, is the distance between two lines of this cell's
+	// text. It overrides TableConfig.LineHeight and the document's line
+	// height when the cell is measured, drawn, rotated or split, like a
+	// ReportLab Paragraph with its own leading in a table of another size.
+	LineHeight float64
+
 	// HAlign sets the horizontal text alignment within the cell.
 	// HAlignDefault (zero value) inherits from the table's DefaultCellStyle.
 	// When the table default is also HAlignDefault, text is left-aligned.
@@ -618,7 +624,7 @@ func (p *PreparedTable) SplitRow(g int, availH float64) (head, tail *Table, ok b
 		if fn != "" {
 			p.t.doc.SetFont(fn, fs) //nolint:errcheck
 		}
-		lh := p.t.lineHeight()
+		lh := p.t.cellLineHeight(st)
 		pad := st.Padding.Top + st.Padding.Bottom
 		hc, tc := pc.cell, pc.cell
 		hc.RowSpan, tc.RowSpan = 1, 1
@@ -998,24 +1004,24 @@ func (t *Table) measureCellHeight(pc *placedCell) float64 {
 	// Rich-span content: wrap spans and count lines.
 	if pc.cell.Spans != nil {
 		if contentW <= 0 {
-			return t.lineHeight() + vPad
+			return t.cellLineHeight(style) + vPad
 		}
 		if fn != "" && fs > 0 {
 			t.doc.SetFont(fn, fs) //nolint:errcheck
 		}
 		lines, err := t.doc.wrapSpans(pc.cell.Spans, contentW, fs, fn)
 		if err != nil || len(lines) == 0 {
-			return t.lineHeight() + vPad
+			return t.cellLineHeight(style) + vPad
 		}
 		// Restore font so lineHeight() uses the right size.
 		if fn != "" && fs > 0 {
 			t.doc.SetFont(fn, fs) //nolint:errcheck
 		}
-		return float64(len(lines))*t.lineHeight() + vPad
+		return float64(len(lines))*t.cellLineHeight(style) + vPad
 	}
 
 	if pc.cell.Text == "" || contentW <= 0 {
-		return t.lineHeight() + vPad
+		return t.cellLineHeight(style) + vPad
 	}
 
 	// Temporarily set the cell font so MeasureTextWidth has valid metrics.
@@ -1024,13 +1030,13 @@ func (t *Table) measureCellHeight(pc *placedCell) float64 {
 	}
 
 	if style.NoWrap {
-		return float64(strings.Count(pc.cell.Text, "\n")+1)*t.lineHeight() + vPad
+		return float64(strings.Count(pc.cell.Text, "\n")+1)*t.cellLineHeight(style) + vPad
 	}
 
 	// Lines cut by a row split are drawn as they are.
 	if pc.cell.wrapped != nil {
 		pc.lines = pc.cell.wrapped
-		return float64(len(pc.lines))*t.lineHeight() + vPad
+		return float64(len(pc.lines))*t.cellLineHeight(style) + vPad
 	}
 
 	// The lines renderCellText draws, which measureLines counted.
@@ -1041,7 +1047,7 @@ func (t *Table) measureCellHeight(pc *placedCell) float64 {
 	} else if style.FontName != "" && style.FontSize > 0 {
 		pc.lines = lines
 	}
-	return float64(n)*t.lineHeight() + vPad
+	return float64(n)*t.cellLineHeight(style) + vPad
 }
 
 // resolveStyle merges the cell's own CellStyle with the table DefaultCellStyle.
@@ -1057,6 +1063,9 @@ func (t *Table) resolveStyle(cell Cell, rowBg *Color) CellStyle {
 	}
 	if cs.FontSize > 0 {
 		s.FontSize = cs.FontSize
+	}
+	if cs.LineHeight > 0 {
+		s.LineHeight = cs.LineHeight
 	}
 	if cs.TextColor != nil {
 		s.TextColor = cs.TextColor
@@ -1305,7 +1314,7 @@ func (t *Table) renderCellText(text string, lines []string, contentX, contentY, 
 		return nil
 	}
 
-	lh := t.lineHeight()
+	lh := t.cellLineHeight(style)
 	totalH := float64(len(lines)) * lh
 
 	// ── Vertical start position ───────────────────────────────────────────
@@ -1416,6 +1425,15 @@ func (t *Table) lineHeight() float64 {
 	return t.doc.lineHeight()
 }
 
+// cellLineHeight is the line height of a cell with resolved style st: its
+// own LineHeight, else the table's (lineHeight, at the active font).
+func (t *Table) cellLineHeight(st CellStyle) float64 {
+	if st.LineHeight > 0 {
+		return st.LineHeight
+	}
+	return t.lineHeight()
+}
+
 // rotatedLine is one line of a Rotate90 cell: its text and the start of its
 // baseline, which is also the point the line is turned around.
 type rotatedLine struct {
@@ -1434,7 +1452,7 @@ func (t *Table) rotatedLines(text string, contentX, contentY, cellH float64, sty
 	if err != nil {
 		return nil, err
 	}
-	lh := t.lineHeight()
+	lh := t.cellLineHeight(style)
 	ascent := t.doc.pdf.TypoAscender()
 	if t.cfg.FontSizeBaseline {
 		_, ascent = t.effectiveFont(style)
@@ -1897,7 +1915,7 @@ func (t *Table) renderCellSpans(spans []RichSpan, contentX, contentY, contentW, 
 		t.doc.SetFont(defFont, defSize) //nolint:errcheck
 	}
 
-	lh := t.lineHeight()
+	lh := t.cellLineHeight(style)
 	totalH := float64(len(lines)) * lh
 
 	// ── Vertical start position ──────────────────────────────────────────
