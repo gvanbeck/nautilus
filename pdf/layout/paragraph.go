@@ -54,6 +54,14 @@ type ParagraphStyle struct {
 
 	// TextColor, when non-nil, sets the text colour for this paragraph.
 	TextColor *pdf.Color
+
+	// FontSizeBaseline puts the first baseline of each line one font size
+	// below its top, as a ReportLab Paragraph does by default
+	// (rl_config.paraFontSizeHeightOffset), instead of the font's
+	// typographic ascent below it (pdf.TableConfig.FontSizeBaseline does the
+	// same for a table cell). Wrapping, heights and Split are unchanged:
+	// only Draw moves, through Document.WriteBaseline instead of WriteLine.
+	FontSizeBaseline bool
 }
 
 // Paragraph is a Flowable that renders word-wrapped text using a ParagraphStyle.
@@ -153,11 +161,49 @@ func (p *Paragraph) Draw(doc *pdf.Document, x, y float64) error {
 			}
 		}
 
+		if p.Style.FontSizeBaseline {
+			if err := p.writeBaselineLine(doc, line, lineX, lineY, ws); err != nil {
+				return err
+			}
+			continue
+		}
 		if _, err := doc.WriteLineSpaced(line, lineX, lineY, ws); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// writeBaselineLine draws line with its baseline at lineY + FontSize
+// (ParagraphStyle.FontSizeBaseline) instead of WriteLineSpaced's ascent-based
+// placement, splitting on ws exactly as WriteLineSpaced does but through
+// Document.WriteBaseline (which takes y as the baseline, not the line top);
+// the segment width then comes from MeasureText, since WriteBaseline does
+// not return an end X like WriteLine.
+func (p *Paragraph) writeBaselineLine(doc *pdf.Document, line string, x, y, ws float64) error {
+	baselineY := y + p.fontSize()
+	if ws == 0 {
+		return doc.WriteBaseline(line, x, baselineY)
+	}
+	line = strings.TrimSuffix(line, " ")
+	start := 0
+	for i, r := range line {
+		if r != ' ' && r != ' ' {
+			continue
+		}
+		end := i + len(string(r))
+		seg := line[start:end]
+		if err := doc.WriteBaseline(seg, x, baselineY); err != nil {
+			return err
+		}
+		w, err := doc.MeasureText(seg)
+		if err != nil {
+			return err
+		}
+		x += w + ws
+		start = end
+	}
+	return doc.WriteBaseline(line[start:], x, baselineY)
 }
 
 // Split divides the paragraph so that the first part fits within availHeight.
@@ -271,6 +317,17 @@ func (p *Paragraph) drawSpans(doc *pdf.Document, contentX, y, contentW, leading 
 				doc.SetTextColor(p.Style.TextColor.R, p.Style.TextColor.G, p.Style.TextColor.B)
 			default:
 				doc.SetTextColor(0, 0, 0)
+			}
+			if p.Style.FontSizeBaseline {
+				if err := doc.WriteBaseline(r.Text, lineX, lineY+size); err != nil {
+					return err
+				}
+				w, err := doc.MeasureText(r.Text)
+				if err != nil {
+					return err
+				}
+				lineX += w
+				continue
 			}
 			endX, err := doc.WriteLine(r.Text, lineX, lineY)
 			if err != nil {
