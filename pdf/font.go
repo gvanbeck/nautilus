@@ -106,3 +106,14 @@ func (d *Document) MeasureText(text string) (float64, error) {
 	}
 	return w, nil
 }
+
+// TypoAscender returns the typographic ascender (OS/2 sTypoAscender) of the
+// currently active font at its current size, in points; 0 without a font.
+// This is the same primitive TableConfig.FontSizeBaseline uses internally
+// (pdf/table.go, baselineShift), exposed so other packages — such as
+// layout.ParagraphStyle.FontSizeBaseline — can apply the identical
+// FontSize-minus-ascent shift without bypassing WriteLine (which resolves
+// emoji to images; Document.Text/WriteBaseline does not).
+func (d *Document) TypoAscender() float64 {
+	return d.pdf.TypoAscender()
+}

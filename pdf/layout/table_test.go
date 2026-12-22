@@ -12,7 +12,14 @@ import (
 // when no candidate font is found (same candidates as the pdf package tests).
 func newDoc(t *testing.T) *pdf.Document {
 	t.Helper()
-	doc, err := pdf.New(pdf.Config{PageSize: pdf.PageSizeA4})
+	return newDocConfig(t, pdf.Config{PageSize: pdf.PageSizeA4})
+}
+
+// newDocConfig is newDoc with a caller-chosen Config, e.g. to also set
+// SplitLongWords.
+func newDocConfig(t *testing.T, cfg pdf.Config) *pdf.Document {
+	t.Helper()
+	doc, err := pdf.New(cfg)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
