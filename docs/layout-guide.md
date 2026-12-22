@@ -304,6 +304,7 @@ type ParagraphStyle struct {
     LeftIndent       float64    // inspringing links in punten
     RightIndent      float64    // inspringing rechts in punten
     TextColor        *pdf.Color // tekstkleur; nil = huidig documentkleur
+    FontSizeBaseline bool       // eerste basislijn op top + FontSize (ReportLab), niet op de ascent van het lettertype
 }
 ```
 

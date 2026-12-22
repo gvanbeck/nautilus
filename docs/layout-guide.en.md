@@ -251,6 +251,7 @@ type ParagraphStyle struct {
     LeftIndent       float64    // left indentation in points
     RightIndent      float64    // right indentation in points
     TextColor        *pdf.Color // text color; nil = current document color
+    FontSizeBaseline bool       // first baseline at top + FontSize (ReportLab), not the font's ascent
 }
 ```
 

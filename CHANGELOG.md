@@ -4,6 +4,29 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## v0.6.0 — 2026-12-22
+
+### New features
+
+#### Layout (`pdf/layout`)
+
+- `ParagraphStyle.FontSizeBaseline` puts the first baseline of each line one
+  font size below its top, as a ReportLab `Paragraph` does, instead of at the
+  font's typographic ascent. Plain text and spans both follow it; wrapping,
+  heights and `Split` stay unchanged and emoji still draw as images.
+
+#### Text (`pdf`)
+
+- `Document.TypoAscender` returns the typographic ascent of the active font at
+  its current size: the shift `TableConfig.FontSizeBaseline` and
+  `ParagraphStyle.FontSizeBaseline` apply.
+
+### Documentation
+
+- The layout guide lists `ParagraphStyle.FontSizeBaseline`.
+
+---
+
 ## v0.5.0 — 2026-12-21
 
 ### New features
